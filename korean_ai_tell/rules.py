@@ -98,6 +98,31 @@ KO_B = [
 KO_B_RE = [(rid, re.compile(rx), hint) for rid, rx, hint in KO_B]
 KO_B_CLUSTER = 3
 
+# ---------------------------------------------------------------- Korean, word layer (WARN, one hit is enough)
+# Words that read as translated English or as LLM habits ("잠금 해제", "렌즈로 보면", "결을 더하다").
+# Data: im-not-ai lexicon (MIT, source and commit in the file's meta; rebuild = scripts/build_lexicon.py).
+# Their matching rule: drop a hit when the entry's exclude regex is found within 12 characters around it,
+# and skip words inside a quotation.
+LEXICON = json.loads(Path(__file__).with_name("lexicon_im_not_ai.json").read_text(encoding="utf-8"))
+KO_LEX = [(f"ko-lex-{e['id']}", re.compile(e["regex"]), re.compile(e["regex_exclude"]) if e["regex_exclude"] else None,
+           e["how"]) for e in LEXICON["entries"]]
+KO_QUOTE_RE = re.compile(r'"[^"\n]{1,200}"|“[^”\n]{1,200}”|「[^」\n]{1,200}」|『[^』\n]{1,200}』')
+LEX_WINDOW = 12
+
+
+def _lex_hits(prose: str) -> list[Finding]:
+    quotes = [m.span() for m in KO_QUOTE_RE.finditer(prose)]
+    out = []
+    for rid, rx, ex, hint in KO_LEX:
+        for m in rx.finditer(prose):
+            if m.end() == m.start() or any(a <= m.start() < b for a, b in quotes):
+                continue
+            if ex and ex.search(prose[max(0, m.start() - LEX_WINDOW): m.end() + LEX_WINDOW]):
+                continue
+            out.append(Finding(WARN, rid, m.group(0)[:40], hint))
+            break
+    return out
+
 # ---------------------------------------------------------------- English
 EN_RULES = [  # (id, severity, regex, hint); searched once over the prose
     ("emdash", BLOCK, r"[–—]", "Use a comma, a period or a new sentence instead of a dash."),
@@ -215,6 +240,7 @@ def _check_ko(prose: str) -> list[Finding]:
     b = [(rid, m.group(0), hint) for rid, rx, hint in KO_B_RE if (m := rx.search(prose))]
     if len(b) >= KO_B_CLUSTER:  # grade B counts only when several kinds pile up in one text
         out += [Finding(WARN, rid, match, hint) for rid, match, hint in b]
+    out += _lex_hits(prose)
     return out
 
 

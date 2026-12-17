@@ -17,3 +17,6 @@ ai-tell = "korean_ai_tell.cli:main"
 
 [tool.setuptools]
 packages = ["korean_ai_tell"]
+
+[tool.setuptools.package-data]
+korean_ai_tell = ["lexicon_im_not_ai.json"]

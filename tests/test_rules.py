@@ -184,6 +184,22 @@ def test_examples_before_and_after():
     assert _run(str(ex / "after.md")) == (0, f"{ex / 'after.md'}: lang=ko 0 finding(s)\n")
 
 
+def test_lexicon_entries_fire_on_their_own_examples():
+    from korean_ai_tell.rules import LEXICON
+    assert len(LEXICON["entries"]) == 133, len(LEXICON["entries"])
+    for e in LEXICON["entries"]:
+        rid = f"ko-lex-{e['id']}"
+        assert rid in ids(e["test_positive"], "ko"), (rid, e["test_positive"])
+        if e["test_negative"]:  # some upstream entries ship no negative example
+            assert rid not in ids(e["test_negative"], "ko"), (rid, e["test_negative"])
+
+
+def test_lexicon_hit_is_a_warning_and_skips_quotes():
+    found = [f for f in check("이 교육은 직원의 잠재력을 잠금 해제한다.", "ko") if f.rule_id == "ko-lex-AST-01"]
+    assert found and found[0].severity == WARN, found
+    assert "ko-lex-AST-01" not in ids('그는 "잠재력을 잠금 해제한다"라고 썼다.', "ko")
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     failed = 0
