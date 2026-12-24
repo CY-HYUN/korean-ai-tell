@@ -10,6 +10,7 @@ import io
 import json
 import sys
 import tempfile
+import time
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -46,8 +47,24 @@ KO_FIRE = [
     ("[자료](https://example.org)핵심입니다.", "ko-inflate"),
     ("자료(https://example.org/a_(b))는 업무의 핵심입니다.", "ko-inflate"),
     ('<a href="https://example.org">핵심입니다</a>', "ko-inflate"),
+    ('"https://example.org"핵심입니다.', "ko-inflate"),
+    ("「https://example.org」핵심입니다.", "ko-inflate"),
+    ("[https://example.org]핵심입니다.", "ko-inflate"),
+    ("'https://example.org'핵심입니다.", "ko-inflate"),
+    ("“https://example.org”핵심입니다.", "ko-inflate"),
+    ("《https://example.org》핵심입니다.", "ko-inflate"),
+    ("（https://example.org）핵심입니다.", "ko-inflate"),
+    ("요금[1](혁신적인 서비스 기준)은 그대로예요.", "ko-promo"),  # words in brackets, not an address
+    # the text of a link is prose, also when the link is the whole line
+    ("[혁신적인 서비스 보러 가기](https://example.org)", "ko-promo"),
+    ("[혁신적인 서비스 보러 가기](./service.md)", "ko-promo"),
     ("반가워요~~~ 물론이죠! 내일 봬요~~~", "ko-reaction"),  # tildes in a sentence are not a code fence
+    ("~~~\n코드\n~~~\n물론이죠!\n~~~\n코드\n~~~", "ko-reaction"),  # between two blocks
     ("인사 | 대답\n--- | ---\n질문 | 답\n\n물론이죠!", "ko-reaction"),  # the table ends at the blank line
+    ("| 인사 | 대답 |\n|---|---|\n| 질문 | 답 |\n## 마무리하며", "ko-section-title"),  # or at the next block
+    ("| 인사 | 대답 |\n|---|---|\n| 질문 | 답 |\n- 물론이죠!", "ko-reaction"),
+    ("| 인사 | 대답 |\n|---|---|\n| 질문 | 답 |\n1. 물론이죠!", "ko-reaction"),
+    ("| 인사 | 대답 |\n|---|---|\n| 질문 | 답 |\n> 물론이죠!", "ko-reaction"),
 ]
 KO_CLUSTER = {  # grade B: one sentence per rule
     "ko-eseo": "업무에 있어서 정리가 필요해요.",
@@ -67,7 +84,18 @@ KO_QUIET = [
     "코드는 `a - b`로 계산해요.",  # code is not prose
     "~~~\n물론이죠\n~~~\n위는 예시 코드예요.",
     "````\n```\n물론이죠\n```\n````\n위는 예시 코드예요.",
+    "````\n물론이죠\n```\n위는 예시 코드예요.",  # closed by a shorter fence
+    "~~~~\n~~~\n물론이죠\n~~~\n~~~~\n위는 예시 코드예요.",
+    "1. 예시\n\n    ~~~\n    물론이죠\n    ~~~",
+    "- ~~~\n  물론이죠\n  ~~~",
+    "1. ~~~\n   물론이죠\n   ~~~",
+    "~~~\n물론이죠\n~~~~",
+    "> ~~~\n> 물론이죠\n> ~~~",
     "인사 | 대답\n--- | ---\n질문 | 물론이죠",  # a table without outer pipes
+    "> | 인사 | 대답 |\n> | --- | --- |\n> | 질문 | 물론이죠 |",
+    "| 인사 | 대답 |\n| --- | --- |\n물론이죠",  # a row without a pipe
+    "> | 대답 |\n> | --- |\n> | 물론이죠 |",  # one column
+    "> 인사 | 대답\n> --- | ---\n> 질문 | 물론이죠",
     "해당신청서는 금요일까지 보내 주세요.",  # not the pronoun
 ]
 
@@ -80,7 +108,7 @@ def test_korean_rules_fire():
 
 
 def test_korean_human_samples_stay_quiet():
-    for text in KO_QUIET:
+    for text in KO_QUIET + [t.replace("\n", "\r\n") for t in KO_QUIET]:
         assert ids(text, "ko") == set(), (text, ids(text, "ko"))
 
 
@@ -126,7 +154,15 @@ EN_QUIET = [
     "TLDR: the run is green.",
     "```\nx — y\n```\nthe fence is code, the prose is clean.",
     "the column is called ``leverage`` in the file.",
+    "the page is https://example.org/a_(leverage) now.",
+    "the page is https://example.org/?filter[leverage]=1 now.",
+    "the page is https://example.org/what's-pivotal now.",
+    "see [the guide](docs/leverage_(old).md) for it.",
+    'see [the guide](docs/leverage.md "the old one") for it.',
     "the robust check passed on all 12 parts.",
+    # an image line has no full stop, but it does not run into the next paragraph
+    "![the planner and the builder side by side](plan.png)\n\n" + "word " * 34 + "word.",
+    "![the planner and the builder side by side](https://example.org/plan.png)\n\n" + "word " * 34 + "word.",
     "As noted above, the run failed twice.",
     "So the answer was short. Yeah.",
 ]
@@ -151,6 +187,17 @@ def test_each_rule_reports_its_first_match():
         assert got == [match], (rid, got)
 
 
+def test_the_line_is_never_a_line_above_the_match():
+    cases = ([(text, "ko") for text, _ in KO_FIRE] + [(text, "en") for text, _ in EN_FIRE]
+             + [(e["test_positive"], "ko") for e in rules.LEXICON["entries"]])
+    for text, lang in cases:
+        for f in check("Fine.\n\n" + text, lang):
+            assert f.line >= 3 and not f.match.startswith("."), (text, f)
+    for text, lang, rid in [("Thanks,\nnoted. Bye.", "en", "ack-filler"), (">\nSummary: it runs.", "en", "ai-opener"),
+                            (">\nFirst, the planner.", "en", "ordinal"), ("#\n마무리하며\n", "ko", "ko-section-title")]:
+        assert [f.line for f in check(text, lang) if f.rule_id == rid] == [2], (text, check(text, lang))
+
+
 def test_plain_spoken_style_stays_quiet():
     spoken = "So I worked on the reading part. Yeah, mostly the dimensions. It took a while. I think it's stable now."
     assert ids(spoken, "en", "speech") == set(), ids(spoken, "en", "speech")
@@ -168,6 +215,9 @@ def test_channels():
     assert "length" in ids(LETTER, "en", "chat")
     assert "length" not in ids(LONG, "en")  # no channel, no length check
     assert "length" in ids(LISTING, "ko", "listing")
+    links = "하나 [둘](https://example.org) [셋](./a.md) 넷(https://example.org) https://example.org"
+    counted = check(links, "ko", "x", {"channels": {"x": {"cap": 3}}})
+    assert [f.match for f in counted] == ["4 words"]  # an address is not a word
 
 
 LISTING = "\n".join(f"{i}번째 줄이에요." for i in range(12))
@@ -219,6 +269,33 @@ def test_baseline_file_changes_only_the_limits_it_names():
     assert load_baseline(None)["channels"]["chat"]["cap"] == 60  # the defaults themselves are untouched
 
 
+def test_each_limit_of_a_channel_is_checked():
+    def length(channel, limits, words, lines=1):
+        text = "\n".join([" ".join(["가"] * (words // lines))] * lines)
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "baseline.json"
+            p.write_text(json.dumps({"channels": {channel: limits}}), encoding="utf-8")
+            return [(f.severity, f.match) for f in check(text, "ko", channel, load_baseline(p))]
+    assert length("listing", {"cap": 20, "hard": 40}, 120, 12) == [(BLOCK, "120 words")]  # and over 10 lines
+    assert length("listing", {"cap": 200, "hard": 400}, 120, 12) == [(WARN, "12 lines")]
+    assert length("chat", {"cap": 120}, 110) == [(BLOCK, "110 words")]  # the default hard limit is 100
+    assert length("chat", {"cap": None}, 100) == []
+    assert length("chat", {"cap": None}, 101) == [(BLOCK, "101 words")]
+    assert length("chat", {"hard": None}, 101) == [(WARN, "101 words")]
+    assert length("chat", None, 101) == []  # null for the channel: none of its limits
+
+
+def test_null_turns_a_baseline_key_off():
+    text = "So let me know when the run is over please. " * 20
+    assert {"avoid-phrase", "no-short-sentence", "length"} <= ids(text, "en", "chat")
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "baseline.json"
+        for key, rid in [("channels", "length"), ("avoid_phrases", "avoid-phrase"),
+                         ("short_sentence_words", "no-short-sentence")]:
+            p.write_text(json.dumps({key: None}), encoding="utf-8")
+            assert ids(text, "en", "chat", load_baseline(p)) == ids(text, "en", "chat") - {rid}, key
+
+
 def test_example_baseline_loads():
     b = load_baseline(Path(__file__).resolve().parents[1] / "baseline.example.json")
     assert b["channels"]["chat"]["cap"] > 0 and b["avoid_phrases"]
@@ -260,6 +337,7 @@ def test_cli_line_is_the_line_of_the_match():
         ("데이터 정제가\n이 작업의 **핵심**입니다.\n", "ko-inflate", 2),  # markers inside the match
         ("```\n물론이죠\n```\n물론이죠!\n", "ko-reaction", 4),  # the same words in code come first
         ("| 가 | 나 |\n|---|---|\n| 다 | 라 |\n\n물론이죠!\n", "ko-reaction", 5),
+        ("| 혼자 있는 줄 |\n물론이죠!\n", "ko-reaction", 2),
         ("도입은 끝났다.\n팀의 잠재력을 잠금 해제한다.\n", "ko-lex-AST-01", 2),
         ("Clean.\nI just really like it.\n", "filler", 2),
         ("Clean.\nMaybe it is kind of slow.\n", "hedge-stack", 2),
@@ -307,9 +385,30 @@ def test_lexicon_hit_is_a_warning_and_skips_quotes():
     for quoted in ('"잠재력을 잠금 해제한다"', "'잠재력을 잠금 해제한다'", "‘잠재력을 잠금 해제한다’", "“잠재력을\n잠금 해제한다”",
                    '"잠재력을\n잠금 해제한다"', "「" + "긴 인용 " * 60 + "잠금 해제」"):
         assert "ko-lex-AST-01" not in ids(f"그는 {quoted}라고 썼다.", "ko"), quoted
-    # a quotation does not run past its paragraph, and an apostrophe opens none
-    assert "ko-lex-AST-01" in ids('24" 모니터예요.\n\n잠재력을 잠금 해제한다.\n\n27" 모니터예요.', "ko")
-    assert "ko-lex-AST-01" in ids("CEO's 발표는 잠재력을 잠금 해제한다. CTO's 발표는 내일이에요.", "ko")
+    for unquoted in (
+            '"성장이 목표예요.\n\n잠재력을 잠금 해제한다.\n\n끝"',  # a quotation does not run past its paragraph
+            '- "성장 목표\n- 잠재력을 잠금 해제한다\n- 끝"',  # or its list item
+            '1. "성장 목표\n2. 잠재력을 잠금 해제한다\n3. 끝"',
+            '- 24" 모니터\n- 잠재력을 잠금 해제한다\n- 27" 모니터',  # inches and feet
+            '24" 모니터가 잠재력을 잠금 해제한다. 27" 모니터도 그래요.',
+            "5' 높이에서 잠재력을 잠금 해제한다. 6' 높이예요.",
+            "CEOs' 발표는 잠재력을 잠금 해제한다. CTOs' 발표는 내일이에요.",  # apostrophes
+            "'24년에는 잠재력을 잠금 해제한다. CEO's 발표는 내일이에요.",
+            "'24년 잠금 해제·'25년 확대",
+            "'24년에는 잠재력을 잠금 해제한다. 그리고 '성장'을 목표로 해요.",
+            "'24년에는 잠재력을 잠금 해제한다('성장' 목표)."):
+        assert "ko-lex-AST-01" in ids(unquoted, "ko"), unquoted
+
+
+def test_long_runs_are_not_slow():
+    code = "```\n" + "x = 1\n" * 10000 + "```\n"  # a long code block becomes a run of empty lines
+    marks = ("`", "'", '"', ">", "|", "-", "(", "https://(", "- ", "~~~\n", " \n")
+    runs = ["~" * 40000] + [mark * 4000 for mark in marks]
+    for text in [code, *runs]:
+        for lang in ("en", "ko"):
+            start = time.process_time()
+            check(text, lang)
+            assert time.process_time() - start < 1, (lang, text[:12])  # each takes 0.2 s or less
 
 
 if __name__ == "__main__":

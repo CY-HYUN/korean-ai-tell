@@ -41,19 +41,22 @@ DEFAULT_BASELINE = {
 
 
 def load_baseline(path: str | Path | None) -> dict:
-    """DEFAULT_BASELINE, with the keys of a JSON file laid over it; channels are merged limit by limit."""
+    """DEFAULT_BASELINE, with the keys of a JSON file laid over it; channels are merged limit by limit. null turns a
+    limit, a channel or a key off."""
     if path is None:
         return DEFAULT_BASELINE
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     channels = dict(DEFAULT_BASELINE["channels"])
-    for name, limits in data.get("channels", {}).items():
+    named = data.get("channels", {})
+    for name, limits in (dict.fromkeys(channels) if named is None else named).items():
         if not name.startswith("_"):
-            channels[name] = {**channels.get(name, {}), **limits}
+            channels[name] = {} if limits is None else {**channels.get(name, {}), **limits}
     return {**DEFAULT_BASELINE, **{k: v for k, v in data.items() if not k.startswith("_")}, "channels": channels}
 
 
 # ---------------------------------------------------------------- Korean, grade A (one hit is enough)
 # (id, regex, hint). Grades follow the skill: A = remove even a single one.
+# [^\S\n] = a space that is not a line break: a code block is blanked to empty lines, and \s* from each of them is slow
 KO_A = [
     ("ko-guide-intro", r"(에 대해|를|을)\s*(알아보겠|살펴보겠|짚어보겠|정리해\s*보겠)|지금부터\s*하나씩",
      "첫 문장에 결론이나 구체적인 장면을 쓴다"),
@@ -73,7 +76,7 @@ KO_A = [
      "사실 뒤에 의미를 얹지 말고 사실에서 멈춘다"),
     ("ko-negation-pair", r"단순히 [^.\n]{0,20}아니라|뿐만 아니라",
      "'A가 아니라 B' 틀을 풀고 B만 말한다"),
-    ("ko-ordinal", r"(^|\n)\s*(첫째|둘째|셋째|첫 번째로)",
+    ("ko-ordinal", r"^[^\S\n]*(첫째|둘째|셋째|첫 번째로)",
      "첫 항목을 말하고 '그리고'로 잇는다"),
     # a dash between words on one line; a markdown bullet ("\n- 항목") is not a separator
     ("ko-dash", r"[–—]|(?<=\S)[ \t]-[ \t]",
@@ -82,7 +85,7 @@ KO_A = [
      "누가, 어디서, 언제 말했는지 붙이거나 문장을 뺀다"),
     ("ko-you", r"(?<![가-힣])당신",  # not the 당신 inside 해당신청서
      "'당신'은 빼거나 생략한다"),
-    ("ko-section-title", r"(^|\n)\s*#*\s*(도전과제|향후 전망|결론|마무리하며)\s*$",
+    ("ko-section-title", r"^[^\S\n]*#*[^\S\n]*(도전과제|향후 전망|결론|마무리하며)[^\S\n]*$",
      "정형 소제목 대신 그 절의 내용을 담은 제목을 쓴다"),
 ]
 KO_A_RE = [(rid, re.compile(rx, re.M), hint) for rid, rx, hint in KO_A]
@@ -111,9 +114,12 @@ KO_B_CLUSTER = 3
 LEXICON = json.loads(Path(__file__).with_name("lexicon_im_not_ai.json").read_text(encoding="utf-8"))
 KO_LEX = [(f"ko-lex-{e['id']}", re.compile(e["regex"]), re.compile(e["regex_exclude"]) if e["regex_exclude"] else None,
            e["how"]) for e in LEXICON["entries"]]
-# a quotation ends within its paragraph, and a ' next to a Latin letter is an apostrophe
-KO_QUOTE_RE = re.compile("|".join(rf"{a}(?:[^{a}{b}\n]|\n(?!\s*\n))+{b}" for a, b in ('""', "“”", "‘’", "「」", "『』"))
-                         + r"|(?<![A-Za-z])'(?:[^'\n]|\n(?!\s*\n))+'(?![A-Za-z0-9])")
+# A quotation ends within its paragraph or list item. A straight mark after a digit is an inch or a foot, a ' next to a
+# Latin letter or before a digit ('24년) is an apostrophe, and a ' after a space or a ( opens the next quotation.
+_IN_QUOTE = r"(?:[^%s\n]|\n(?!\s*(?:\n|(?:[-*+]|\d+[.)])[ \t])))+"
+KO_QUOTE_RE = re.compile("|".join(a + _IN_QUOTE % (a + b) + b for a, b in ("“”", "‘’", "「」", "『』"))
+                         + r'|(?<!\d)"' + _IN_QUOTE % '"' + '"'
+                         + r"|(?<![A-Za-z\d])'" + _IN_QUOTE % "'" + r"(?<![\s(])'(?![A-Za-z\d])")
 LEX_WINDOW = 12
 
 
@@ -139,8 +145,8 @@ def _lex_hits(prose: str) -> list[Finding]:
 EN_RULES = [  # (id, severity, regex, hint); searched once over the prose
     ("emdash", BLOCK, r"[–—]", "Use a comma, a period or a new sentence instead of a dash."),
     ("ai-opener", BLOCK,
-     r"(?im)^\s*(?:>\s*)?(quick one\b|heads?[- ]up[,:]|just a quick|hope (this|you're)|i hope this (finds|helps)|"
-     r"great question|absolutely[,!]|(?:the )?(?:short|long) version[,:]|long story short|"
+     r"(?im)^[^\S\n]*(?:>[^\S\n]*)?(quick one\b|heads?[- ]up[,:]|just a quick|hope (this|you're)|"
+     r"i hope this (finds|helps)|great question|absolutely[,!]|(?:the )?(?:short|long) version[,:]|long story short|"
      r"(?:my |the |in )?(?:conclusions?|summary|verdict|bottom line|short answer|key points?|takeaways?|"
      r"answer|results?|in short)\s*[:：])",
      "Open with the point itself, not a label or a greeting."),
@@ -150,7 +156,7 @@ EN_RULES = [  # (id, severity, regex, hint); searched once over the prose
      r"(?i)\b(delve|leverage[sd]?|utiliz\w+|seamless\w*|holistic\w*|streamlin\w+|cutting[- ]edge|game[- ]chang\w+|"
      r"robust(?:ness)?\b(?! (check|test))|comprehensive\w*|pivotal|underscor\w+|showcas\w+|paradigm)",
      "Use the plain word (use, full, smooth, show)."),
-    ("ordinal", BLOCK, r"(?m)^\s*(?:>\s*)?(First|Second|Third|Firstly|Secondly)\s*[,:]",
+    ("ordinal", BLOCK, r"(?m)^[^\S\n]*(?:>[^\S\n]*)?(First|Second|Third|Firstly|Secondly)\s*[,:]",
      "Say the first item, then join the next with 'and'."),
     ("not-only", WARN, r"(?i)\bnot only\b[^.]{0,80}\bbut\b", "Drop the 'not only... but' frame and say the second half."),
     ("arrow", BLOCK, r"→|=>|-->", "Write the word ('then', 'becomes', 'leads to')."),
@@ -170,7 +176,7 @@ EN_RULES = [  # (id, severity, regex, hint); searched once over the prose
      r"honest reason|here's the thing)\b",
      "Remove the frame and say the thing."),
     # a one-word acknowledgement standing as its own clause ("thanks, noted."), not "as noted above"
-    ("ack-filler", BLOCK, r"(?i)(?:^|[.!?]\s+|,\s*)(?:duly\s+)?noted\s*[.!,]",
+    ("ack-filler", BLOCK, r"(?i)(?:^|(?<=[.!?])\s+|(?<=,)\s*)(?:duly\s+)?noted\s*[.!,]",
      "Replace 'noted' with what you will do and when."),
 ]
 EN_RULES_RE = [(rid, sev, re.compile(rx), hint) for rid, sev, rx, hint in EN_RULES]
@@ -194,13 +200,22 @@ def lang_of(text: str) -> str:
     return "ko" if len(HANGUL.findall(text)) >= len(LATIN.findall(text)) / 3 else "en"
 
 
-# a ``` or ~~~ block; ~~~ only at the start of a line, since people also end a sentence with it
-FENCE_RE = re.compile(r"(`{3,})[\s\S]*?\1|^ {0,3}(~{3,})[^\n]*\n(?:(?! {0,3}~~~)[^\n]*\n)* {0,3}\2~*[ \t]*$", re.M)
+# a ``` or ~~~ block, closed by a fence of the same length or longer; a ``` block also by a shorter one. ~~~ only at the
+# start of a line (also in a list or a blockquote), since people end a sentence with it
+FENCE_RE = re.compile(r"(?<!`)(`{3,})(?!`)[\s\S]*?\1|```[\s\S]*?```"
+                      r"|^(?:[ \t>]|(?:[-*+]|\d+[.)])[ \t])*(~{3,})(?!~)[^\n]*\n"
+                      r"(?:(?![ \t>]*\2)[^\n]*\n)*[ \t>]*\2~*[ \t]*$",
+                      re.M)
 INLINE_CODE_RE = re.compile(r"(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)")
-URL_RE = re.compile(r"https?://(?:\([^\s()<>]*\)|[^\s()<>])+")  # stops at the ) or > that closes a link or a tag
-# a table is known by its |---|---| row: the line above it, the row, and the lines with a | below it
-TABLE_RE = re.compile(r"^[^\n|]*\|[^\n]*\n[ \t]*(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$"
-                      r"(?:\n[^\n|]*\|[^\n]*)*", re.M)
+# a web address, or any address in the () of a Markdown link (a title may follow it); it stops at the bracket or
+# quotation mark that closes what it stands in, but keeps a pair of () or [] of its own and an apostrophe.
+# 〈-】 is every kind of Korean bracket: 〈〉《》「」『』【】
+_ADDRESS = r"(?:\([^\s()<>]*\)|\[[^\s\[\]<>]*\]|'(?=[A-Za-z\d])|[^\s()<>\[\]\"'“”‘’〈-】（）])+"
+URL_RE = re.compile(rf"https?://{_ADDRESS}|(?<=\]\(){_ADDRESS}(?=(?:[ \t]+\"[^\"\n]*\")?\))")
+# a table is known by its |---|---| row: the line above it, the row, and the lines below it up to a blank line or
+# another block (a quotation, a heading, a list item)
+TABLE_RE = re.compile(r"^[^\n|]*\|[^\n]*\n[ \t>]*(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$"
+                      r"(?:\n[^\n|]*\|[^\n]*|\n(?![ \t]*(?:$|>|(?:#+|[-*+]|\d+[.)])[ \t]))[^\n]+)*", re.M)
 
 
 def _blank(m: re.Match) -> str:
@@ -208,14 +223,16 @@ def _blank(m: re.Match) -> str:
 
 
 def strip_nonprose(text: str) -> str:
-    """Blank code, URLs, link-only lines, emphasis markers, short HTML tags and tables. Every line break stays, so
-    a line number in the result is a line number in the text."""
-    for rx in (FENCE_RE, INLINE_CODE_RE, URL_RE, TABLE_RE):
-        text = rx.sub(_blank, text)
-    text = re.sub(r"(?m)^\s*!?\[[^\]]*\]\([^)]*\)\s*$", _blank, text)
+    """Blank code, addresses, emphasis markers, short HTML tags and tables. Every line break stays, so a line number in
+    the result is a line number in the text."""
+    text = text.replace("\r\n", "\n")
+    for rx, by in ((FENCE_RE, _blank), (INLINE_CODE_RE, _blank), (URL_RE, ""), (TABLE_RE, _blank)):
+        text = rx.sub(by, text)
+    # a line that is only a link or an image ends with its text: without a full stop it would run into the next line
+    text = re.sub(r"(?m)^([^\S\n]*!?\[[^\]\n]*\])\([^)\n]*\)[^\S\n]*$", r"\1.", text)
     text = re.sub(r"\*\*?|__", "", text)  # "...point.**" would hide the sentence end from the splitter
     text = re.sub(r"<[^>\n]{1,40}>", "", text)
-    return "\n".join("" if line.lstrip().startswith("|") else line for line in text.split("\n"))
+    return "\n".join("" if line.lstrip("> \t").startswith("|") else line for line in text.split("\n"))
 
 
 def sentences(text: str) -> list[str]:
@@ -239,12 +256,12 @@ def _check_en(prose: str, channel: str | None, baseline: dict) -> list[Finding]:
     if len(FILLER_RE.findall(prose)) >= 2:
         out.append(Finding(WARN, "filler", ", ".join(fillers[:4]), "Cut the filler adverbs.",
                            _line(prose, FILLER_RE.search(prose).start())))
-    avoid = "|".join(map(re.escape, baseline.get("avoid_phrases", [])))
+    avoid = "|".join(map(re.escape, baseline.get("avoid_phrases") or []))
     m = re.search(rf"\b(?:{avoid})\b", prose, re.I) if avoid else None
     if m:
         out.append(Finding(WARN, "avoid-phrase", m.group(0), "Not in this writer's baseline; say it their way.",
                            _line(prose, m.start())))
-    parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n\s*(?=[-*#>]|\d+\.\s)", prose)]
+    parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n[^\S\n]*(?=[-*#>]|\d+\.\s)", prose)]
     long = next((s for s in parts if len(s.split()) > RUNON_WORDS), None)
     if long:
         words = long.split()
@@ -256,7 +273,8 @@ def _check_en(prose: str, channel: str | None, baseline: dict) -> list[Finding]:
                            _line(prose, prose.find(hedged))))
     sents = sentences(prose)
     short = baseline.get("short_sentence_words", 5)
-    if channel in ("speech", "chat") and len(sents) >= 3 and not any(len(s.split()) <= short for s in sents):
+    if (short is not None and channel in ("speech", "chat") and len(sents) >= 3
+            and not any(len(s.split()) <= short for s in sents)):
         out.append(Finding(WARN, "no-short-sentence", f"{len(sents)} sentences",
                            f"Mix in one sentence of {short} words or fewer."))
     return out
@@ -294,11 +312,12 @@ def check(text: str, lang: str | None = None, channel: str | None = None, baseli
         raise ValueError(f"unknown channel {channel!r}; known: {', '.join(baseline['channels'])}")
     words = len(prose.split())
     lines = len([line for line in prose.splitlines() if line.strip()])
-    if spec.get("lines") and lines > spec["lines"]:
-        out.append(Finding(WARN, "length", f"{lines} lines", f"Over {spec['lines']} lines for {channel}; cut."))
-    elif spec.get("cap") and words > spec["cap"]:
+    most = min(spec.get("cap") or words, spec.get("hard") or words)
+    if words > most:  # first, since only this one can be a BLOCK
         sev = BLOCK if spec.get("hard") and words > spec["hard"] else WARN
-        out.append(Finding(sev, "length", f"{words} words", f"Over {spec['cap']} words for {channel}; cut."))
+        out.append(Finding(sev, "length", f"{words} words", f"Over {most} words for {channel}; cut."))
+    elif spec.get("lines") and lines > spec["lines"]:
+        out.append(Finding(WARN, "length", f"{lines} lines", f"Over {spec['lines']} lines for {channel}; cut."))
     elif spec.get("min") and words < spec["min"]:
         out.append(Finding(WARN, "length", f"{words} words", f"Under {spec['min']} words for {channel}."))
     return out
