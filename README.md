@@ -6,7 +6,7 @@
 
 A small Python library and CLI that flags "AI tells" in Korean text: the phrases that make a Korean reader think "GPT wrote this" within three seconds. An English rule set runs as a second mode.
 
-Each finding has a rule id, a severity (`BLOCK` or `WARN`), the matched phrase and a one-line fix hint. The CLI exits with code 1 when any finding is `BLOCK`, so it can sit in a pre-commit hook or a CI step. The repo also ships a Claude Code skill (`skill/no-ai-tell/`) with the full Korean pattern table, so an agent can diagnose and rewrite drafts, not only flag them.
+Each finding has a line number, a rule id, a severity (`BLOCK` or `WARN`), the matched phrase and a one-line fix hint. A rule about the whole text gives a count instead of a phrase (`71 words`). The CLI exits with code 1 when any finding is `BLOCK`, so it can sit in a pre-commit hook or a CI step. The repo also ships a Claude Code skill (`skill/no-ai-tell/`) with the full Korean pattern table, so an agent can diagnose and rewrite drafts, not only flag them.
 
 **Who it is for:** Korean freelancers and teams who publish text drafted with an LLM (marketplace listings, client replies, blog posts, cover letters) and want a fast, explainable check before it goes out.
 
@@ -15,11 +15,19 @@ No dependencies. Python 3.9+.
 ## Quickstart
 
 ```bash
-pip install korean-ai-tell   # or, from a clone: pip install .
-ai-tell examples/before.md
+pip install korean-ai-tell
+ai-tell draft.md             # draft.md: a text or Markdown file of yours, in UTF-8
 ```
 
-Or without installing: `python -m korean_ai_tell examples/before.md`.
+The example files are in the repository, not in the package:
+
+```bash
+git clone https://github.com/CY-HYUN/korean-ai-tell
+cd korean-ai-tell
+python -m korean_ai_tell examples/before.md   # runs without installing; pip install . adds the ai-tell command
+```
+
+The release on PyPI is 0.1.0. It does not have the word layer described below or the fixes made since. The demo and the `rev: v0.1.0` hook run the same release. To get the current code, run `pip install .` in a clone.
 
 ## Example
 
@@ -94,15 +102,15 @@ repos:
 
 **Korean, grade B (`WARN`, only when 3+ different kinds appear in one text):** `~에 있어서`, `~를 통해`, passive overuse, closing summaries (`결론적으로`), connectives (`또한`, `게다가`), `것이 가능합니다`, over-polite forms (`안내드립니다`), fake ranges (`기초부터 심화까지`), lecturing asides. One of these alone is normal Korean, so they are reported only in a cluster.
 
-**Korean, word layer (`WARN`, one hit is enough):** 133 words that read as translated English or as LLM habits (`잠금 해제`, `렌즈로 보면`, `결을 더하다`), taken from the [im-not-ai](https://github.com/epoko77-ai/im-not-ai) lexicon v1.5 (MIT) at a pinned commit. A hit is dropped when the entry's own exclusion words appear within 12 characters (`화면 잠금 해제` is fine) or when it sits inside a quotation. Every entry is tested on its own positive and negative example. Rebuild the data with `python scripts/build_lexicon.py`.
+**Korean, word layer (`WARN`, one hit is enough):** 133 words that read as translated English or as LLM habits (`잠금 해제`, `불평등이라는 렌즈로 보면`, `결을 더하다`), taken from the [im-not-ai](https://github.com/epoko77-ai/im-not-ai) lexicon v1.5 (MIT) at a pinned commit. A hit is dropped when the entry's own exclusion words appear within 12 characters (`화면 잠금 해제` is fine) or when it sits inside a quotation (`"…"`, `'…'`, `“…”`, `‘…’`, `「…」` or `『…』`, within one paragraph). Every entry is tested on its own positive and negative example, and the negative one may not set off a `BLOCK` rule. Rebuild the data with `python scripts/build_lexicon.py`, which also holds our changes to two upstream entries (`WEB-110`, `WEB-132`).
 
 **English:** dashes, label openers (`Summary:`, `Heads up,`), formal connectors (`Moreover`), LLM vocabulary (`delve`, `leverage`, `seamless`), ordinal lists, arrows, pleasantries, agreeing as the first words, moral closers, stock frames (`short answer`, `here's the thing`), one-word acknowledgements (`noted.`), acknowledgement or count openers (`Understood.`, `Three things...`), sentences over 38 words, stacked hedges and fillers.
 
-Code blocks, inline code, URLs and table rows are ignored. Each rule reports its first match.
+Fenced code blocks, inline code, URLs and tables are ignored. Each rule reports its first match.
 
 ## Baseline file
 
-Length budgets and "phrases this writer never uses" differ per person, so they live in a JSON file instead of the code. `baseline.example.json` is a neutral starting point: copy it, then fill it from text you really send (your own word counts per channel, the phrases a model adds that you never write). Keys you leave out keep the built-in defaults. A length check runs only when you pass `--channel`.
+Length budgets and "phrases this writer never uses" differ per person, so they live in a JSON file instead of the code. `baseline.example.json` is a neutral starting point: copy it, then fill it from text you really send (your own word counts per channel, the phrases a model adds that you never write). Keys you leave out keep the built-in defaults, down to one limit of one channel: `{"channels": {"chat": {"cap": 70}}}` changes only the chat cap. A limit set to `null` is off. A length check runs only when you pass `--channel`.
 
 ## Claude Code skill
 
@@ -111,18 +119,18 @@ Copy `skill/no-ai-tell/` to `~/.claude/skills/no-ai-tell/`. The skill has three 
 ## Tests
 
 ```bash
-python tests/test_rules.py        # 15/15 passed, no dependencies
+python tests/test_rules.py        # 19/19 passed, no dependencies
 python -m pytest -q               # same tests, if pytest is installed
 ```
 
-Every rule has a firing case, and human-written samples (a plain client message, a Markdown bullet list, casual spoken English, social assent like "sounds good") must stay quiet.
+Every rule has a firing case (a test fails if a rule has none), and human-written samples (a plain client message, a Markdown bullet list, casual spoken English, social assent like "sounds good") must stay quiet.
 
 ## Limits
 
 - Regex only. It finds surface patterns. It cannot tell whether a text has real experience, numbers or an opinion in it; the skill's section 8 covers that by hand.
 - A clean result does not mean a person wrote the text, and a hit does not prove a model did. People write `또한` and `연구에 따르면` too. Use it on your own drafts, not to accuse anyone.
 - Grade B and the English rules will have false alarms on formal or academic writing. Treat `WARN` as a prompt to reread, not a verdict.
-- Line numbers point at the first occurrence of the matched phrase.
+- A line number is the line where a rule's first match starts. `length` and `no-short-sentence` are about the whole text and print line 1.
 
 ## Credits
 
@@ -141,8 +149,8 @@ ai-tell 초안.md
 
 - **A등급(BLOCK)**: 하나만 있어도 고칩니다. "~에 대해 알아보겠습니다", "물론이죠", "도움이 되셨길 바랍니다", "혁신적인", "연구에 따르면", "단순히 A가 아니라" 같은 표현이에요.
 - **B등급(WARN)**: "~에 있어서", "~를 통해", "또한" 같은 표현은 사람도 자주 씁니다. 그래서 한 글에 서로 다른 종류가 3개 이상 몰릴 때만 알려 줘요.
-- **낱말 층(WARN)**: "잠금 해제", "렌즈로 보면", "결을 더하다"처럼 영어를 옮긴 티가 나거나 LLM이 자주 쓰는 낱말 133개입니다. [im-not-ai](https://github.com/epoko77-ai/im-not-ai) 어휘 사전 v1.5(MIT)를 고정한 커밋에서 가져왔어요. 앞뒤 12글자 안에 그 낱말의 예외어가 있거나("화면 잠금 해제"는 괜찮음) 인용문 안에 있으면 알리지 않습니다. 낱말마다 걸려야 할 예문과 걸리면 안 되는 예문으로 시험해요.
-- 코드 블록, 인라인 코드, URL, 표는 검사하지 않습니다.
+- **낱말 층(WARN)**: "잠금 해제", "불평등이라는 렌즈로 보면", "결을 더하다"처럼 영어를 옮긴 티가 나거나 LLM이 자주 쓰는 낱말 133개입니다. [im-not-ai](https://github.com/epoko77-ai/im-not-ai) 어휘 사전 v1.5(MIT)를 고정한 커밋에서 가져왔어요. 앞뒤 12글자 안에 그 낱말의 예외어가 있거나("화면 잠금 해제"는 괜찮음) 인용문 안에 있으면 알리지 않습니다. 낱말마다 걸려야 할 예문과 걸리면 안 되는 예문으로 시험해요. PyPI에 올라간 0.1.0에는 이 층이 아직 없으니, 쓰려면 저장소를 내려받아 `pip install .`로 설치하세요.
+- 코드 블록(백틱이나 물결표 세 개로 감싼 것), 인라인 코드, URL, 표는 검사하지 않습니다.
 - 글자 수 기준과 "나는 안 쓰는 말" 목록은 사람마다 달라서 `baseline.example.json`을 복사해 자기 글에 맞게 채워 쓰면 됩니다.
 
 `skill/no-ai-tell/` 폴더를 `~/.claude/skills/`에 복사하면 Claude Code가 진단, 수정, 집필 세 가지 모드로 같은 기준을 씁니다. 정규식이 못 잡는 신호(구체적인 숫자나 직접 겪은 일이 없는 글)도 그 스킬의 점검표에 있어요.

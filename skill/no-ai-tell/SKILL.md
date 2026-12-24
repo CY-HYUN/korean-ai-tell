@@ -119,7 +119,7 @@ At most **7 points**, strong signals first. If one type repeats, group it ("이 
 
 # Signal table
 
-Grades: **A** remove even one · **B** only when 3+ cluster · **C** leave it if it fits. `regex` = the CLI catches it (rule id in brackets).
+Grades: **A** remove even one · **B** only when 3+ cluster · **C** leave it if it fits. `regex` = the CLI has a rule for it (rule id in brackets), which covers the common wordings, not every example in the row.
 
 ## 1. Tone and openings
 
