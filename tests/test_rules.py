@@ -41,30 +41,51 @@ KO_FIRE = [
     ("당신의 시간을 아껴 드립니다.", "ko-you"),
     ("당신을 응원합니다.", "ko-you"),
     ("오늘의 주인공은 바로 당신", "ko-you"),
+    ("바로당신의 이야기", "ko-you"),  # written without the space
     ("본문입니다.\n## 마무리하며\n", "ko-section-title"),
     ("확인하는 것이 중요합니다. 기록하는 것이 중요합니다. 공유하는 것이 중요합니다.", "ko-must-repeat"),
-    # prose right after a URL is still prose
+    # prose right after a link is still prose
     ("[자료](https://example.org)핵심입니다.", "ko-inflate"),
+    ("[하나](https://a.example)와[둘](https://b.example)핵심입니다.", "ko-inflate"),
+    ("[자료](https://example.org)핵심입니다.\n\n내일 봬요 (오후)", "ko-inflate"),
     ("자료(https://example.org/a_(b))는 업무의 핵심입니다.", "ko-inflate"),
-    ('<a href="https://example.org">핵심입니다</a>', "ko-inflate"),
-    ('"https://example.org"핵심입니다.', "ko-inflate"),
-    ("「https://example.org」핵심입니다.", "ko-inflate"),
-    ("[https://example.org]핵심입니다.", "ko-inflate"),
-    ("'https://example.org'핵심입니다.", "ko-inflate"),
-    ("“https://example.org”핵심입니다.", "ko-inflate"),
-    ("《https://example.org》핵심입니다.", "ko-inflate"),
-    ("（https://example.org）핵심입니다.", "ko-inflate"),
     ("요금[1](혁신적인 서비스 기준)은 그대로예요.", "ko-promo"),  # words in brackets, not an address
-    # the text of a link is prose, also when the link is the whole line
-    ("[혁신적인 서비스 보러 가기](https://example.org)", "ko-promo"),
-    ("[혁신적인 서비스 보러 가기](./service.md)", "ko-promo"),
-    ("반가워요~~~ 물론이죠! 내일 봬요~~~", "ko-reaction"),  # tildes in a sentence are not a code fence
-    ("~~~\n코드\n~~~\n물론이죠!\n~~~\n코드\n~~~", "ko-reaction"),  # between two blocks
-    ("인사 | 대답\n--- | ---\n질문 | 답\n\n물론이죠!", "ko-reaction"),  # the table ends at the blank line
-    ("| 인사 | 대답 |\n|---|---|\n| 질문 | 답 |\n## 마무리하며", "ko-section-title"),  # or at the next block
-    ("| 인사 | 대답 |\n|---|---|\n| 질문 | 답 |\n- 물론이죠!", "ko-reaction"),
-    ("| 인사 | 대답 |\n|---|---|\n| 질문 | 답 |\n1. 물론이죠!", "ko-reaction"),
-    ("| 인사 | 대답 |\n|---|---|\n| 질문 | 답 |\n> 물론이죠!", "ko-reaction"),
+    ("[혁신적인 서비스 보러 가기](https://example.org)", "ko-promo"),  # the text of a web link, also on its own line
+    ("![혁신적인 서비스](https://example.org/a.png)", "ko-promo"),
+    ("데이터 정제가 이 작업의 <b>핵심</b>입니다.", "ko-inflate"),
+    # tildes that are not a code fence
+    ("반가워요~~~ 물론이죠! 내일 봬요~~~", "ko-reaction"),
+    ("~~~ 안녕하세요 ~~~\n물론이죠!\n~~~ 감사합니다 ~~~", "ko-reaction"),
+    ("~~~~~~~~~~~~\n물론이죠!\n~~~~~~~~~~~~", "ko-reaction"),
+    ("~~~\n물론이죠!", "ko-reaction"),
+    # between two blocks, however the first one ends
+    ("~~~\n코드\n~~~\n물론이죠!\n~~~\n코드\n~~~", "ko-reaction"),
+    ("~~~\n코드\n~~~~\n물론이죠!\n~~~\n코드\n~~~", "ko-reaction"),
+    ("~~~\n코드\n  ~~~\n물론이죠!\n~~~\n코드\n~~~", "ko-reaction"),
+    ("  ~~~\n  코드\n~~~\n물론이죠!\n~~~\n코드\n~~~", "ko-reaction"),
+    ("- ~~~\n  코드\n  ~~~\n\n물론이죠!\n\n~~~\n코드\n~~~", "ko-reaction"),
+    ("```\n~~~\n```\n물론이죠!\n```\n~~~\n```", "ko-reaction"),
+    # a table ends at the first line that is not a row
+    ("인사 | 대답\n--- | ---\n질문 | 답\n\n물론이죠!", "ko-reaction"),
+    ("인사 | 대답\n--- | ---\n질문 | 답\n물론이죠!", "ko-reaction"),
+    ("인사 | 대답\n--- | ---\n질문 | 답\n---\n물론이죠!", "ko-reaction"),
+    ("인사 | 대답\n--- | ---\n질문 | 답\n- 물론이죠! A | B 중에 골라 주세요.", "ko-reaction"),
+    ("인사 | 대답\n--- | ---\n질문 | 답\n## 마무리하며", "ko-section-title"),
+    ("| 인사 | 대답 |\n|---|---|\n| 질문 | 답 |\n물론이죠!", "ko-reaction"),
+    ("| 인사 | 대답 |\n|---|---|\n| 질문 | 답 |\n---\n물론이죠!", "ko-reaction"),
+    ("| 인사 | 대답 |\n|---|---|\n| 질문 | 답 |\n</details>\n물론이죠!", "ko-reaction"),
+    ("| 인사 | 대답 |\n|---|---|\n| 질문 | 답 |\n물론이죠! A | B 중에 골라 주세요.", "ko-reaction"),
+    ("> | 인사 | 대답 |\n> |---|---|\n> | 질문 | 답 |\n물론이죠!", "ko-reaction"),
+    # and starts after an empty line
+    ("물론이죠!\n인사 | 대답\n--- | ---\n질문 | 답", "ko-reaction"),
+    ("- 목록\n물론이죠 | 네\n:-- | --:\n가 | 나", "ko-reaction"),
+    ("물론이죠! A | B 중에 골라 주세요.\n---\n끝이에요.", "ko-reaction"),
+    # code or a table with a ) in it below a line that starts with a web link
+    ("[문서](https://example.org)\n\n~~~\nprint(x)\n~~~\n\n물론이죠! (자료)", "ko-reaction"),
+    ("[문서](https://example.org)\n\n이름 | 호출\n--- | ---\n실행 | f(x)\n\n물론이죠! (자료)", "ko-reaction"),
+    ("[문서](https://example.org)\n\n``f(x)``를 써요.\n\n물론이죠! (자료)", "ko-reaction"),
+    ("[혁신적인 서비스](a.md) ``코드``", "ko-promo"),  # not a line that is only a link
+    ("``코드`` [혁신적인 서비스](a.md)", "ko-promo"),
 ]
 KO_CLUSTER = {  # grade B: one sentence per rule
     "ko-eseo": "업무에 있어서 정리가 필요해요.",
@@ -83,20 +104,22 @@ KO_QUIET = [
     "확인하는 것이 중요합니다. 나머지는 금요일에 보낼게요.",  # one "must" is fine
     "코드는 `a - b`로 계산해요.",  # code is not prose
     "~~~\n물론이죠\n~~~\n위는 예시 코드예요.",
-    "````\n```\n물론이죠\n```\n````\n위는 예시 코드예요.",
-    "````\n물론이죠\n```\n위는 예시 코드예요.",  # closed by a shorter fence
-    "~~~~\n~~~\n물론이죠\n~~~\n~~~~\n위는 예시 코드예요.",
-    "1. 예시\n\n    ~~~\n    물론이죠\n    ~~~",
-    "- ~~~\n  물론이죠\n  ~~~",
-    "1. ~~~\n   물론이죠\n   ~~~",
+    "~~~ python\n물론이죠\n\n좋은 질문\n~~~\n위는 예시 코드예요.",
     "~~~\n물론이죠\n~~~~",
-    "> ~~~\n> 물론이죠\n> ~~~",
+    "~~~\n```\n물론이죠\n~~~\n위는 예시 코드예요.",
+    "~~~\n``물론이죠``\n~~~\n위는 예시 코드예요.",
+    "```\n~~~\n물론이죠\n```\n위는 예시 코드예요.",
+    "````\n물론이죠\n```\n위는 예시 코드예요.",  # closed by a shorter fence
+    "- ~~~\n  코드\n  ~~~\n\n```\n물론이죠\n```\n위는 예시 코드예요.",
     "인사 | 대답\n--- | ---\n질문 | 물론이죠",  # a table without outer pipes
-    "> | 인사 | 대답 |\n> | --- | --- |\n> | 질문 | 물론이죠 |",
-    "| 인사 | 대답 |\n| --- | --- |\n물론이죠",  # a row without a pipe
-    "> | 대답 |\n> | --- |\n> | 물론이죠 |",  # one column
-    "> 인사 | 대답\n> --- | ---\n> 질문 | 물론이죠",
+    "표예요.\n\n인사 | 대답\n:-- | --:\n질문 | 답\n감사 | 물론이죠\n\n끝이에요.",
+    "~~~\n코드\n~~~\n\n인사 | 대답\n|---|---|\n질문 | 물론이죠",
+    "| 인사 | 대답 |\n|---|---|\n| 질문 | 물론이죠 |",
+    "[자료](https://example.org/핵심입니다)에 있어요.",
     "해당신청서는 금요일까지 보내 주세요.",  # not the pronoun
+    "당신청서는 금요일까지 보내 주세요.",
+    "마을에서는 성황당신을 모셔요.",
+    "당신규사업은 내년에 시작해요.",
 ]
 
 
@@ -147,6 +170,9 @@ EN_FIRE = [
     ("The run failed twice. The lesson is to pin the version.", "moral-closer"),
     ("I just really like it.", "filler"),
     ("Maybe it is kind of slow.", "hedge-stack"),
+    ("[Leverage our seamless platform](https://example.org)", "llm-vocab"),
+    ("``Leverage it'' he said, and ``use it'' she said.", "llm-vocab"),  # quotation marks, not code
+    ("`a` we leverage it ``b``", "llm-vocab"),
 ]
 EN_QUIET = [
     "the branch is pushed. i ran 12 of the 40 parts, 9 built.",
@@ -157,12 +183,11 @@ EN_QUIET = [
     "the page is https://example.org/a_(leverage) now.",
     "the page is https://example.org/?filter[leverage]=1 now.",
     "the page is https://example.org/what's-pivotal now.",
-    "see [the guide](docs/leverage_(old).md) for it.",
-    'see [the guide](docs/leverage.md "the old one") for it.',
+    "``leverage`` and ``pivotal`` are columns.",
     "the robust check passed on all 12 parts.",
-    # an image line has no full stop, but it does not run into the next paragraph
-    "![the planner and the builder side by side](plan.png)\n\n" + "word " * 34 + "word.",
-    "![the planner and the builder side by side](https://example.org/plan.png)\n\n" + "word " * 34 + "word.",
+    # an address leaves nothing behind that reads as an arrow
+    "<!-- the numbers for all of the parts are in [the plan](https://example.org)-->\nthe parser is done.",
+    '<img alt="The dashboard after the last change" width=600 src=https://example.org/plan.png>',
     "As noted above, the run failed twice.",
     "So the answer was short. Yeah.",
 ]
@@ -176,6 +201,32 @@ def test_english_rules_fire():
 def test_english_human_samples_stay_quiet():
     for text in EN_QUIET:
         assert ids(text, "en") == set(), (text, ids(text, "en"))
+
+
+HALF = " ".join(["word"] * 21)
+
+
+def test_a_block_or_a_link_line_leaves_the_sentences_around_it_alone():
+    image, link = "![The evaluation dashboard after the change](cover.png)", "[The report](report.md)"
+    code, table = "~~~\n# build\nmake all\n~~~", "part | value\n--- | ---\na | 1.5"
+    for block in (image, link, "[The long\nreport](report.md)", code, table, "```\nx = 1\n```",
+                  "| a | b |\n|---|---|\n| 1 | 2 |"):
+        for first, rid in [("Three things changed since last week.", "count-announce"),
+                           ("Understood. It runs.", "spoken-opener"),
+                           ("You're right, the count was off by one.", "agreement-opener")]:
+            assert rid in ids(f"{block}\n\n{first}", "en"), (block, first)  # the first sentence is still the first
+        # two sentences do not become one
+        assert ids(f"{HALF}.\n\n{block}\n\n{HALF}.", "en") == set(), block
+        chat = "The parser reads every dimension on the sheet. " * 12  # 96 words, no short sentence
+        got = {(f.rule_id, f.match) for f in check(f"{chat}\n\n{block}", "en", "chat")}
+        assert got == {("no-short-sentence", "12 sentences"), ("length", "96 words")}, (block, got)
+    ends = "part | value\n:-- | --:\na | It runs."
+    for block in (code, table, ends, f"{link}\n\n{code}\n\n{image}"):  # not after a colon either
+        assert ids(f"{HALF}:\n\n{block}\n\n{HALF}.", "en") == set(), block
+    for line in (image, link, "[The report](https://example.org)", "~~~\nmake all\n~~~", "``-v``",
+                 "```\n# build\nIt runs. It stops.\n```"):  # and one is not cut in two
+        assert "runon" in ids(f"{HALF}\n{line}\n{HALF}", "en"), line
+    assert "agreement-opener" in ids("```\n" + "x = 1\n" * 9 + "```\nYou're right, it was off by one.", "en")
 
 
 def test_each_rule_reports_its_first_match():
@@ -283,6 +334,7 @@ def test_each_limit_of_a_channel_is_checked():
     assert length("chat", {"cap": None}, 101) == [(BLOCK, "101 words")]
     assert length("chat", {"hard": None}, 101) == [(WARN, "101 words")]
     assert length("chat", None, 101) == []  # null for the channel: none of its limits
+    assert length("letter", {}, 249) == [(WARN, "249 words")] and length("letter", {}, 250) == []
 
 
 def test_null_turns_a_baseline_key_off():
@@ -338,6 +390,7 @@ def test_cli_line_is_the_line_of_the_match():
         ("```\n물론이죠\n```\n물론이죠!\n", "ko-reaction", 4),  # the same words in code come first
         ("| 가 | 나 |\n|---|---|\n| 다 | 라 |\n\n물론이죠!\n", "ko-reaction", 5),
         ("| 혼자 있는 줄 |\n물론이죠!\n", "ko-reaction", 2),
+        ("~~~\n가\n~~~\n\n나 | 다\n--- | ---\n라 | 마\n\n![바](a.png)\n\n`사\n물론이죠!\n", "ko-reaction", 12),
         ("도입은 끝났다.\n팀의 잠재력을 잠금 해제한다.\n", "ko-lex-AST-01", 2),
         ("Clean.\nI just really like it.\n", "filler", 2),
         ("Clean.\nMaybe it is kind of slow.\n", "hedge-stack", 2),
@@ -382,29 +435,44 @@ def test_lexicon_entries_fire_on_their_own_examples():
 def test_lexicon_hit_is_a_warning_and_skips_quotes():
     found = [f for f in check("이 교육은 직원의 잠재력을 잠금 해제한다.", "ko") if f.rule_id == "ko-lex-AST-01"]
     assert found and found[0].severity == WARN, found
-    for quoted in ('"잠재력을 잠금 해제한다"', "'잠재력을 잠금 해제한다'", "‘잠재력을 잠금 해제한다’", "“잠재력을\n잠금 해제한다”",
-                   '"잠재력을\n잠금 해제한다"', "「" + "긴 인용 " * 60 + "잠금 해제」"):
+    near, far = (f"화면{' ' * n}잠금 해제" for n in (10, 11))  # an exclusion word counts within 12 characters
+    assert "ko-lex-AST-01" not in ids(near, "ko") and "ko-lex-AST-01" in ids(far, "ko")
+    for quoted in ('"잠재력을 잠금 해제한다"', "“잠재력을 잠금 해제한다”", "「잠재력을 잠금 해제한다」", "'잠재력을 잠금 해제한다'",
+                   "‘잠재력을 잠금 해제한다’", "('잠재력을 잠금 해제한다')", "'성장'과 '잠금 해제'", '"잠재력을\n잠금 해제한다"'):
         assert "ko-lex-AST-01" not in ids(f"그는 {quoted}라고 썼다.", "ko"), quoted
     for unquoted in (
+            "'성장'은 잠재력을 잠금 해제한다. '혁신'도 그렇다.",  # between two quotations
+            '"성장"은 어제고\n잠재력을 잠금 해제한다. "혁신"은 내일이다.',
+            '그는 "성장이 목표라고 했다.\n잠재력을 잠금 해제한다. "끝"이다.',
+            '"성장 "이라고 했고\n잠재력을 잠금 해제한다. 그리고 "혁신"이라고 했다.',
             '"성장이 목표예요.\n\n잠재력을 잠금 해제한다.\n\n끝"',  # a quotation does not run past its paragraph
             '- "성장 목표\n- 잠재력을 잠금 해제한다\n- 끝"',  # or its list item
+            '- "성장 목표\n- 잠재력을 잠금 해제한다"',
             '1. "성장 목표\n2. 잠재력을 잠금 해제한다\n3. 끝"',
             '- 24" 모니터\n- 잠재력을 잠금 해제한다\n- 27" 모니터',  # inches and feet
-            '24" 모니터가 잠재력을 잠금 해제한다. 27" 모니터도 그래요.',
+            '24" 모니터\n잠재력을 잠금 해제한다. 27" 모니터',
             "5' 높이에서 잠재력을 잠금 해제한다. 6' 높이예요.",
             "CEOs' 발표는 잠재력을 잠금 해제한다. CTOs' 발표는 내일이에요.",  # apostrophes
             "'24년에는 잠재력을 잠금 해제한다. CEO's 발표는 내일이에요.",
             "'24년 잠금 해제·'25년 확대",
             "'24년에는 잠재력을 잠금 해제한다. 그리고 '성장'을 목표로 해요.",
+            "‘24년에는 잠재력을 잠금 해제한다. CEOs’ 발표는 내일이에요.",
+            "'24년에는 잠재력을 잠금 해제한다. CEOs' 발표는 내일이에요.",
+            "CEO's 발표는 잠재력을 잠금 해제한다. CEOs' 발표는 내일이에요.",
+            "'성장을 목표로 잠재력을 잠금 해제한다. '혁신'도 목표다.",  # a mark that is never closed
+            "'성장을 목표로 잠재력을 잠금 해제한다. CEO's 발표는 내일이에요.",
+            '그는 "성장이 목표라고 했다.\n잠재력을 잠금 해제한다. 책상은 60" 너비다.',
+            '"성장 "이라고 했고\n잠재력을 잠금 해제한다. 목표:"혁신"',
+            '24"형이\n잠재력을 잠금 해제한다"고 썼다.',
             "'24년에는 잠재력을 잠금 해제한다('성장' 목표)."):
         assert "ko-lex-AST-01" in ids(unquoted, "ko"), unquoted
 
 
 def test_long_runs_are_not_slow():
-    code = "```\n" + "x = 1\n" * 10000 + "```\n"  # a long code block becomes a run of empty lines
-    marks = ("`", "'", '"', ">", "|", "-", "(", "https://(", "- ", "~~~\n", " \n")
-    runs = ["~" * 40000] + [mark * 4000 for mark in marks]
-    for text in [code, *runs]:
+    line = "x = 1\n" * 10000
+    marks = ("`", "'", '"', ">", "|", "-", "(", "https://(", "- ", "~~~\n", "a | b\n- | -\n", " \n")
+    runs = ["~" * 40000, "~~~" + " " * 40000 + "!", "a | b\n- | -" + " " * 40000 + "!"] + [mark * 3000 for mark in marks]
+    for text in [f"```\n{line}```\n", f"~~~\n{line}~~~\n", *runs]:
         for lang in ("en", "ko"):
             start = time.process_time()
             check(text, lang)

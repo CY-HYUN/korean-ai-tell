@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from itertools import accumulate, groupby
 from pathlib import Path
 
 BLOCK, WARN = "BLOCK", "WARN"
@@ -56,7 +57,7 @@ def load_baseline(path: str | Path | None) -> dict:
 
 # ---------------------------------------------------------------- Korean, grade A (one hit is enough)
 # (id, regex, hint). Grades follow the skill: A = remove even a single one.
-# [^\S\n] = a space that is not a line break: a code block is blanked to empty lines, and \s* from each of them is slow
+# [^\S\n] = a space that is not a line break, so the match starts on the line of the word
 KO_A = [
     ("ko-guide-intro", r"(에 대해|를|을)\s*(알아보겠|살펴보겠|짚어보겠|정리해\s*보겠)|지금부터\s*하나씩",
      "첫 문장에 결론이나 구체적인 장면을 쓴다"),
@@ -83,7 +84,8 @@ KO_A = [
      "대시 대신 쉼표, 마침표, 괄호를 쓴다"),
     ("ko-unsourced", r"많은 전문가들은|연구에 따르면|업계에서는|라고 알려져 있습니다|일각에서는",
      "누가, 어디서, 언제 말했는지 붙이거나 문장을 뺀다"),
-    ("ko-you", r"(?<![가-힣])당신",  # not the 당신 inside 해당신청서
+    # with another particle or none only as a word of its own, not in 해당신청서 or 당신청서
+    ("ko-you", r"당신(은|이|의|에게)|(?<![가-힣])당신(을|도|과|께|만|만의|만을|에겐|한테|처럼|보다|부터|까지)?(?![가-힣])",
      "'당신'은 빼거나 생략한다"),
     ("ko-section-title", r"^[^\S\n]*#*[^\S\n]*(도전과제|향후 전망|결론|마무리하며)[^\S\n]*$",
      "정형 소제목 대신 그 절의 내용을 담은 제목을 쓴다"),
@@ -114,22 +116,24 @@ KO_B_CLUSTER = 3
 LEXICON = json.loads(Path(__file__).with_name("lexicon_im_not_ai.json").read_text(encoding="utf-8"))
 KO_LEX = [(f"ko-lex-{e['id']}", re.compile(e["regex"]), re.compile(e["regex_exclude"]) if e["regex_exclude"] else None,
            e["how"]) for e in LEXICON["entries"]]
-# A quotation ends within its paragraph or list item. A straight mark after a digit is an inch or a foot, a ' next to a
-# Latin letter or before a digit ('24년) is an apostrophe, and a ' after a space or a ( opens the next quotation.
-_IN_QUOTE = r"(?:[^%s\n]|\n(?!\s*(?:\n|(?:[-*+]|\d+[.)])[ \t])))+"
-KO_QUOTE_RE = re.compile("|".join(a + _IN_QUOTE % (a + b) + b for a, b in ("“”", "‘’", "「」", "『』"))
-                         + r'|(?<!\d)"' + _IN_QUOTE % '"' + '"'
-                         + r"|(?<![A-Za-z\d])'" + _IN_QUOTE % "'" + r"(?<![\s(])'(?![A-Za-z\d])")
+KO_QUOTE_RE = re.compile(r'"[^"\n]{1,200}"|“[^”\n]{1,200}”|「[^」\n]{1,200}」|『[^』\n]{1,200}』')
+# read only outside the quotations above: single marks, and a straight pair over one line break. A straight mark opens
+# after a space or a ( and closes after a word, so '24년, 6' and 24" are not marks of a quotation
+KO_QUOTE_MORE_RE = re.compile(r"‘(?!\d)[^‘’\n]{1,200}’"
+                              r"|(?<![^\s(])'(?![\s\d])[^'\n]{1,200}(?<![\s(\d])'(?![A-Za-z\d])"
+                              r'|(?<![^\s(])"(?!\s)[^"\n]{1,200}\n(?![^\S\n]*(?:[-*+#>|]|\d+[.)]))'
+                              r'[^"\n]{1,200}(?<![\s(\d])"')
 LEX_WINDOW = 12
 
 
-def _line(prose: str, start: int) -> int:
+def _line(prose: str, lines: list[int], start: int) -> int:
     """Line of the first visible character from start on (a match may begin with the line break before it)."""
-    return prose.count("\n", 0, re.compile(r"\S").search(prose, start).start()) + 1
+    return lines[re.compile(r"\S").search(prose, start).start()]
 
 
-def _lex_hits(prose: str) -> list[Finding]:
-    quotes = [m.span() for m in KO_QUOTE_RE.finditer(prose)]
+def _lex_hits(prose: str, lines: list[int]) -> list[Finding]:
+    rest = KO_QUOTE_RE.sub(lambda m: "_" * len(m.group(0)), prose)
+    quotes = [m.span() for rx, text in ((KO_QUOTE_RE, prose), (KO_QUOTE_MORE_RE, rest)) for m in rx.finditer(text)]
     out = []
     for rid, rx, ex, hint in KO_LEX:
         for m in rx.finditer(prose):
@@ -137,7 +141,7 @@ def _lex_hits(prose: str) -> list[Finding]:
                 continue
             if ex and ex.search(prose[max(0, m.start() - LEX_WINDOW): m.end() + LEX_WINDOW]):
                 continue
-            out.append(Finding(WARN, rid, m.group(0)[:40], hint, _line(prose, m.start())))
+            out.append(Finding(WARN, rid, m.group(0)[:40], hint, _line(prose, lines, m.start())))
             break
     return out
 
@@ -200,77 +204,102 @@ def lang_of(text: str) -> str:
     return "ko" if len(HANGUL.findall(text)) >= len(LATIN.findall(text)) / 3 else "en"
 
 
-# a ``` or ~~~ block, closed by a fence of the same length or longer; a ``` block also by a shorter one. ~~~ only at the
-# start of a line (also in a list or a blockquote), since people end a sentence with it
-FENCE_RE = re.compile(r"(?<!`)(`{3,})(?!`)[\s\S]*?\1|```[\s\S]*?```"
-                      r"|^(?:[ \t>]|(?:[-*+]|\d+[.)])[ \t])*(~{3,})(?!~)[^\n]*\n"
-                      r"(?:(?![ \t>]*\2)[^\n]*\n)*[ \t>]*\2~*[ \t]*$",
-                      re.M)
-INLINE_CODE_RE = re.compile(r"(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)")
-# a web address, or any address in the () of a Markdown link (a title may follow it); it stops at the bracket or
-# quotation mark that closes what it stands in, but keeps a pair of () or [] of its own and an apostrophe.
-# 〈-】 is every kind of Korean bracket: 〈〉《》「」『』【】
-_ADDRESS = r"(?:\([^\s()<>]*\)|\[[^\s\[\]<>]*\]|'(?=[A-Za-z\d])|[^\s()<>\[\]\"'“”‘’〈-】（）])+"
-URL_RE = re.compile(rf"https?://{_ADDRESS}|(?<=\]\(){_ADDRESS}(?=(?:[ \t]+\"[^\"\n]*\")?\))")
-# a table is known by its |---|---| row: the line above it, the row, and the lines below it up to a blank line or
-# another block (a quotation, a heading, a list item)
-TABLE_RE = re.compile(r"^[^\n|]*\|[^\n]*\n[ \t>]*(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$"
-                      r"(?:\n[^\n|]*\|[^\n]*|\n(?![ \t]*(?:$|>|(?:#+|[-*+]|\d+[.)])[ \t]))[^\n]+)*", re.M)
+TICKS_RE = re.compile(r"```[\s\S]*?```")
+# a ~~~ block: two lines at the left margin that hold only the ~~~, the first one also a language name. People draw with
+# ~~~ too: when a line starts with it in any other way (indented, in a list, "~~~ 안녕 ~~~"), the text has no ~~~ blocks
+_NAME = r"(?:[^\S\n]*[A-Za-z\d_+#.-]+)?[^\S\n]*"
+FENCE_RE = re.compile(rf"{TICKS_RE.pattern}|^~~~{_NAME}\n(?:(?!~~~)[^\n]*\n)*~~~+[^\S\n]*$", re.M)
+ODD_TILDES_RE = re.compile(rf"^(?!~~~+{_NAME}$)[-*+>\d.) \t]*~~~", re.M)
+DOUBLE_TICKS_RE = re.compile(r"(?<!`)``[^`\n]+(?<!\s)``(?!`)")
+# a table without outer pipes: an empty line, a row, the ---|--- line, and the rows right below it. A row has a pipe and
+# is not another block (a list item, a heading, a quotation). A row that starts with a pipe is dropped on its own
+_ROW = r"(?![^\S\n]*(?:[|>#]|(?:[-*+]|\d+[.)])[^\S\n]))[^\n|]*\|[^\n]*"
+_CELL = r"[^\S\n]*:?-+:?[^\S\n]*"
+TABLE_RE = re.compile(rf"(?:\A|^[^\S\n]*\n){_ROW}\n[^\S\n]*\|?{_CELL}(?:\|{_CELL})+(?:\|[^\S\n]*)?$(?:\n{_ROW})*", re.M)
+SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+|\n[^\S\n]*(?=[-*#>]|\d+\.\s)|\u2029")
+MARK = None  # not replaced in its turn but marked, and dropped after the last step, so the other steps still meet it
+NONPROSE = [  # after the fences
+    (DOUBLE_TICKS_RE, MARK),
+    (re.compile(r"`[^`\n]*`"), " "),
+    (TABLE_RE, MARK),
+    (re.compile(r"(?<=\])\(https?://[^\s()]*\)(?=[가-힣])"), ""),  # [자료](https://...)는: the next step would take 는 too
+    (re.compile(r"https?://\S+"), " "),
+    # a line that is only a link or an image. shortcut: after a web address (gone by now) it runs on to the next ) when
+    # that one ends a line, and what is between is not read; to fix it, look for these lines before the addresses go
+    (re.compile(r"(?m)^\s*!?\[[^\]]*\]\([^)]*\)\s*$"), " "),
+    (re.compile(r"\*\*?|__"), ""),  # "...point.**" would hide the sentence end from the splitter
+    (re.compile(r"<[^>\n]{1,40}>"), ""),
+    (re.compile(r"(?m)^[^\S\n]*\|[^\n]*\n?"), ""),  # a table row
+]
 
 
-def _blank(m: re.Match) -> str:
-    return "\n" * m.group(0).count("\n") or " "
+def _strip(text: str) -> tuple[str, list[int]]:
+    """The prose of a text, and for each of its characters the line it stands on in the text."""
+    lines = list(accumulate((c == "\n" for c in text[:-1]), initial=1))  # a marked character has its line negative
+    fences = [(TICKS_RE, " ")] if ODD_TILDES_RE.search(text) else [(FENCE_RE, MARK)]
+    for rx, by in fences + NONPROSE:
+        kept, kept_lines, end = [], [], 0
+        for m in rx.finditer(text):
+            line, new = lines[m.start()], by
+            if by is MARK:
+                line, new = (line, " ") if m.group(0).startswith("```") else (-abs(line), m.group(0))
+            kept += [text[end:m.start()], new]
+            kept_lines += lines[end:m.start()] + [line] * len(new)
+            end = m.end()
+        text, lines = "".join(kept) + text[end:], kept_lines + lines[end:]
+    kept, kept_lines = [], []
+    for marked, run in groupby(zip(text, lines), key=lambda c: c[1] < 0):
+        chars, at = zip(*run)
+        if marked:
+            # code or a table in which a sentence would have ended leaves a paragraph separator, so the text before and
+            # after it does not become one long sentence
+            chars, at = "\u2029" if SENTENCE_END_RE.search("".join(chars) + "\n") else " ", at[:1]
+        kept += chars
+        kept_lines += at
+    return "".join(kept), kept_lines
 
 
 def strip_nonprose(text: str) -> str:
-    """Blank code, addresses, emphasis markers, short HTML tags and tables. Every line break stays, so a line number in
-    the result is a line number in the text."""
-    text = text.replace("\r\n", "\n")
-    for rx, by in ((FENCE_RE, _blank), (INLINE_CODE_RE, _blank), (URL_RE, ""), (TABLE_RE, _blank)):
-        text = rx.sub(by, text)
-    # a line that is only a link or an image ends with its text: without a full stop it would run into the next line
-    text = re.sub(r"(?m)^([^\S\n]*!?\[[^\]\n]*\])\([^)\n]*\)[^\S\n]*$", r"\1.", text)
-    text = re.sub(r"\*\*?|__", "", text)  # "...point.**" would hide the sentence end from the splitter
-    text = re.sub(r"<[^>\n]{1,40}>", "", text)
-    return "\n".join("" if line.lstrip("> \t").startswith("|") else line for line in text.split("\n"))
+    """Drop code, URLs, link-only lines, emphasis markers, short HTML tags and tables."""
+    return _strip(text)[0]
 
 
 def sentences(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.!?。])\s+|\n+", text) if s.strip()]
 
 
-def _check_en(prose: str, channel: str | None, baseline: dict) -> list[Finding]:
+def _check_en(prose: str, lines: list[int], channel: str | None, baseline: dict) -> list[Finding]:
     out = []
     for rid, sev, rx, hint in EN_RULES_RE:
         m = rx.search(prose)
         if m:
-            out.append(Finding(sev, rid, m.group(0).strip()[:60], hint, _line(prose, m.start())))
+            out.append(Finding(sev, rid, m.group(0).strip()[:60], hint, _line(prose, lines, m.start())))
     first = sentences(prose)[:1]
     if first and SPOKEN_OPENER_RE.search(first[0]):
         out.append(Finding(BLOCK, "spoken-opener", first[0][:50], "Start with the answer, not an acknowledgement.",
-                           _line(prose, 0)))
+                           _line(prose, lines, 0)))
     if first and COUNT_ANNOUNCE_RE.search(first[0]):
         out.append(Finding(BLOCK, "count-announce", first[0][:50], "Skip the count and give the first point.",
-                           _line(prose, 0)))
+                           _line(prose, lines, 0)))
     fillers = sorted({m.lower() for m in FILLER_RE.findall(prose)})
     if len(FILLER_RE.findall(prose)) >= 2:
         out.append(Finding(WARN, "filler", ", ".join(fillers[:4]), "Cut the filler adverbs.",
-                           _line(prose, FILLER_RE.search(prose).start())))
+                           _line(prose, lines, FILLER_RE.search(prose).start())))
     avoid = "|".join(map(re.escape, baseline.get("avoid_phrases") or []))
     m = re.search(rf"\b(?:{avoid})\b", prose, re.I) if avoid else None
     if m:
         out.append(Finding(WARN, "avoid-phrase", m.group(0), "Not in this writer's baseline; say it their way.",
-                           _line(prose, m.start())))
-    parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n[^\S\n]*(?=[-*#>]|\d+\.\s)", prose)]
+                           _line(prose, lines, m.start())))
+    parts = [s.strip() for s in SENTENCE_END_RE.split(prose)]
     long = next((s for s in parts if len(s.split()) > RUNON_WORDS), None)
     if long:
         words = long.split()
         out.append(Finding(BLOCK, "runon", " ".join(words[:9]) + "...", f"{len(words)} words; split it.",
-                           _line(prose, prose.find(long))))
+                           _line(prose, lines, prose.find(long))))
     hedged = next((s for s in parts if len(HEDGE_RE.findall(s)) >= 2), None)
     if hedged:
         out.append(Finding(WARN, "hedge-stack", hedged[:60], "Keep one hedge or none.",
-                           _line(prose, prose.find(hedged))))
+                           _line(prose, lines, prose.find(hedged))))
     sents = sentences(prose)
     short = baseline.get("short_sentence_words", 5)
     if (short is not None and channel in ("speech", "chat") and len(sents) >= 3
@@ -280,21 +309,21 @@ def _check_en(prose: str, channel: str | None, baseline: dict) -> list[Finding]:
     return out
 
 
-def _check_ko(prose: str) -> list[Finding]:
+def _check_ko(prose: str, lines: list[int]) -> list[Finding]:
     out = []
     for rid, rx, hint in KO_A_RE:
         m = rx.search(prose)
         if m:
-            out.append(Finding(BLOCK, rid, m.group(0).strip()[:40], hint, _line(prose, m.start())))
+            out.append(Finding(BLOCK, rid, m.group(0).strip()[:40], hint, _line(prose, lines, m.start())))
     must = list(KO_MUST_RE.finditer(prose))
     if len(must) >= 3:
         out.append(Finding(BLOCK, "ko-must-repeat", f"{len(must)}x {must[0].group(0)}",
-                           "당위 표현은 글 전체에서 한 번까지", _line(prose, must[0].start())))
-    b = [Finding(WARN, rid, m.group(0), hint, _line(prose, m.start()))
+                           "당위 표현은 글 전체에서 한 번까지", _line(prose, lines, must[0].start())))
+    b = [Finding(WARN, rid, m.group(0), hint, _line(prose, lines, m.start()))
          for rid, rx, hint in KO_B_RE if (m := rx.search(prose))]
     if len(b) >= KO_B_CLUSTER:  # grade B counts only when several kinds pile up in one text
         out += b
-    out += _lex_hits(prose)
+    out += _lex_hits(prose, lines)
     return out
 
 
@@ -303,8 +332,8 @@ def check(text: str, lang: str | None = None, channel: str | None = None, baseli
     or None (no length check)."""
     baseline = baseline or DEFAULT_BASELINE
     lang = lang or lang_of(text)
-    prose = strip_nonprose(text)
-    out = _check_ko(prose) if lang == "ko" else _check_en(prose, channel, baseline)
+    prose, at = _strip(text)
+    out = _check_ko(prose, at) if lang == "ko" else _check_en(prose, at, channel, baseline)
     if channel is None:
         return out
     spec = baseline["channels"].get(channel)
