@@ -18,8 +18,9 @@ BLOCK, WARN = "BLOCK", "WARN"
 class Finding:
     severity: str  # BLOCK or WARN
     rule_id: str
-    match: str
+    match: str  # the matched words, or a count ("71 words") when the finding is about the whole text
     hint: str
+    line: int = 1  # where the match starts; 1 when the finding is about the whole text
 
 
 # ---------------------------------------------------------------- baseline (configurable)
@@ -40,11 +41,15 @@ DEFAULT_BASELINE = {
 
 
 def load_baseline(path: str | Path | None) -> dict:
-    """DEFAULT_BASELINE, with the keys of a JSON file laid over it."""
+    """DEFAULT_BASELINE, with the keys of a JSON file laid over it; channels are merged limit by limit."""
     if path is None:
         return DEFAULT_BASELINE
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    return {**DEFAULT_BASELINE, **{k: v for k, v in data.items() if not k.startswith("_")}}
+    channels = dict(DEFAULT_BASELINE["channels"])
+    for name, limits in data.get("channels", {}).items():
+        if not name.startswith("_"):
+            channels[name] = {**channels.get(name, {}), **limits}
+    return {**DEFAULT_BASELINE, **{k: v for k, v in data.items() if not k.startswith("_")}, "channels": channels}
 
 
 # ---------------------------------------------------------------- Korean, grade A (one hit is enough)
@@ -75,7 +80,7 @@ KO_A = [
      "대시 대신 쉼표, 마침표, 괄호를 쓴다"),
     ("ko-unsourced", r"많은 전문가들은|연구에 따르면|업계에서는|라고 알려져 있습니다|일각에서는",
      "누가, 어디서, 언제 말했는지 붙이거나 문장을 뺀다"),
-    ("ko-you", r"당신(은|이|의|에게)",
+    ("ko-you", r"(?<![가-힣])당신",  # not the 당신 inside 해당신청서
      "'당신'은 빼거나 생략한다"),
     ("ko-section-title", r"(^|\n)\s*#*\s*(도전과제|향후 전망|결론|마무리하며)\s*$",
      "정형 소제목 대신 그 절의 내용을 담은 제목을 쓴다"),
@@ -99,15 +104,22 @@ KO_B_RE = [(rid, re.compile(rx), hint) for rid, rx, hint in KO_B]
 KO_B_CLUSTER = 3
 
 # ---------------------------------------------------------------- Korean, word layer (WARN, one hit is enough)
-# Words that read as translated English or as LLM habits ("잠금 해제", "렌즈로 보면", "결을 더하다").
+# Words that read as translated English or as LLM habits ("잠금 해제", "불평등이라는 렌즈로 보면", "결을 더하다").
 # Data: im-not-ai lexicon (MIT, source and commit in the file's meta; rebuild = scripts/build_lexicon.py).
 # Their matching rule: drop a hit when the entry's exclude regex is found within 12 characters around it,
 # and skip words inside a quotation.
 LEXICON = json.loads(Path(__file__).with_name("lexicon_im_not_ai.json").read_text(encoding="utf-8"))
 KO_LEX = [(f"ko-lex-{e['id']}", re.compile(e["regex"]), re.compile(e["regex_exclude"]) if e["regex_exclude"] else None,
            e["how"]) for e in LEXICON["entries"]]
-KO_QUOTE_RE = re.compile(r'"[^"\n]{1,200}"|“[^”\n]{1,200}”|「[^」\n]{1,200}」|『[^』\n]{1,200}』')
+# a quotation ends within its paragraph, and a ' next to a Latin letter is an apostrophe
+KO_QUOTE_RE = re.compile("|".join(rf"{a}(?:[^{a}{b}\n]|\n(?!\s*\n))+{b}" for a, b in ('""', "“”", "‘’", "「」", "『』"))
+                         + r"|(?<![A-Za-z])'(?:[^'\n]|\n(?!\s*\n))+'(?![A-Za-z0-9])")
 LEX_WINDOW = 12
+
+
+def _line(prose: str, start: int) -> int:
+    """Line of the first visible character from start on (a match may begin with the line break before it)."""
+    return prose.count("\n", 0, re.compile(r"\S").search(prose, start).start()) + 1
 
 
 def _lex_hits(prose: str) -> list[Finding]:
@@ -119,7 +131,7 @@ def _lex_hits(prose: str) -> list[Finding]:
                 continue
             if ex and ex.search(prose[max(0, m.start() - LEX_WINDOW): m.end() + LEX_WINDOW]):
                 continue
-            out.append(Finding(WARN, rid, m.group(0)[:40], hint))
+            out.append(Finding(WARN, rid, m.group(0)[:40], hint, _line(prose, m.start())))
             break
     return out
 
@@ -182,15 +194,28 @@ def lang_of(text: str) -> str:
     return "ko" if len(HANGUL.findall(text)) >= len(LATIN.findall(text)) / 3 else "en"
 
 
+# a ``` or ~~~ block; ~~~ only at the start of a line, since people also end a sentence with it
+FENCE_RE = re.compile(r"(`{3,})[\s\S]*?\1|^ {0,3}(~{3,})[^\n]*\n(?:(?! {0,3}~~~)[^\n]*\n)* {0,3}\2~*[ \t]*$", re.M)
+INLINE_CODE_RE = re.compile(r"(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)")
+URL_RE = re.compile(r"https?://(?:\([^\s()<>]*\)|[^\s()<>])+")  # stops at the ) or > that closes a link or a tag
+# a table is known by its |---|---| row: the line above it, the row, and the lines with a | below it
+TABLE_RE = re.compile(r"^[^\n|]*\|[^\n]*\n[ \t]*(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$"
+                      r"(?:\n[^\n|]*\|[^\n]*)*", re.M)
+
+
+def _blank(m: re.Match) -> str:
+    return "\n" * m.group(0).count("\n") or " "
+
+
 def strip_nonprose(text: str) -> str:
-    """Drop code, URLs, link-only lines, emphasis markers, short HTML tags and table rows."""
-    text = re.sub(r"```[\s\S]*?```", " ", text)
-    text = re.sub(r"`[^`\n]*`", " ", text)
-    text = re.sub(r"https?://\S+", " ", text)
-    text = re.sub(r"(?m)^\s*!?\[[^\]]*\]\([^)]*\)\s*$", " ", text)
+    """Blank code, URLs, link-only lines, emphasis markers, short HTML tags and tables. Every line break stays, so
+    a line number in the result is a line number in the text."""
+    for rx in (FENCE_RE, INLINE_CODE_RE, URL_RE, TABLE_RE):
+        text = rx.sub(_blank, text)
+    text = re.sub(r"(?m)^\s*!?\[[^\]]*\]\([^)]*\)\s*$", _blank, text)
     text = re.sub(r"\*\*?|__", "", text)  # "...point.**" would hide the sentence end from the splitter
     text = re.sub(r"<[^>\n]{1,40}>", "", text)
-    return "\n".join(line for line in text.split("\n") if not line.lstrip().startswith("|"))
+    return "\n".join("" if line.lstrip().startswith("|") else line for line in text.split("\n"))
 
 
 def sentences(text: str) -> list[str]:
@@ -202,29 +227,38 @@ def _check_en(prose: str, channel: str | None, baseline: dict) -> list[Finding]:
     for rid, sev, rx, hint in EN_RULES_RE:
         m = rx.search(prose)
         if m:
-            out.append(Finding(sev, rid, m.group(0).strip()[:60], hint))
+            out.append(Finding(sev, rid, m.group(0).strip()[:60], hint, _line(prose, m.start())))
     first = sentences(prose)[:1]
     if first and SPOKEN_OPENER_RE.search(first[0]):
-        out.append(Finding(BLOCK, "spoken-opener", first[0][:50], "Start with the answer, not an acknowledgement."))
+        out.append(Finding(BLOCK, "spoken-opener", first[0][:50], "Start with the answer, not an acknowledgement.",
+                           _line(prose, 0)))
     if first and COUNT_ANNOUNCE_RE.search(first[0]):
-        out.append(Finding(BLOCK, "count-announce", first[0][:50], "Skip the count and give the first point."))
+        out.append(Finding(BLOCK, "count-announce", first[0][:50], "Skip the count and give the first point.",
+                           _line(prose, 0)))
     fillers = sorted({m.lower() for m in FILLER_RE.findall(prose)})
     if len(FILLER_RE.findall(prose)) >= 2:
-        out.append(Finding(WARN, "filler", ", ".join(fillers[:4]), "Cut the filler adverbs."))
-    for phrase in baseline.get("avoid_phrases", []):
-        m = re.search(r"\b" + re.escape(phrase) + r"\b", prose, re.I)
-        if m:
-            out.append(Finding(WARN, "avoid-phrase", m.group(0), "Not in this writer's baseline; say it their way."))
-    for sent in re.split(r"(?<=[.!?])\s+|\n\s*(?=[-*#>]|\d+\.\s)", prose):
-        words = sent.split()
-        if len(words) > RUNON_WORDS:
-            out.append(Finding(BLOCK, "runon", " ".join(words[:9]) + "...", f"{len(words)} words; split it."))
-        if len(HEDGE_RE.findall(sent)) >= 2:
-            out.append(Finding(WARN, "hedge-stack", sent.strip()[:60], "Keep one hedge or none."))
+        out.append(Finding(WARN, "filler", ", ".join(fillers[:4]), "Cut the filler adverbs.",
+                           _line(prose, FILLER_RE.search(prose).start())))
+    avoid = "|".join(map(re.escape, baseline.get("avoid_phrases", [])))
+    m = re.search(rf"\b(?:{avoid})\b", prose, re.I) if avoid else None
+    if m:
+        out.append(Finding(WARN, "avoid-phrase", m.group(0), "Not in this writer's baseline; say it their way.",
+                           _line(prose, m.start())))
+    parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n\s*(?=[-*#>]|\d+\.\s)", prose)]
+    long = next((s for s in parts if len(s.split()) > RUNON_WORDS), None)
+    if long:
+        words = long.split()
+        out.append(Finding(BLOCK, "runon", " ".join(words[:9]) + "...", f"{len(words)} words; split it.",
+                           _line(prose, prose.find(long))))
+    hedged = next((s for s in parts if len(HEDGE_RE.findall(s)) >= 2), None)
+    if hedged:
+        out.append(Finding(WARN, "hedge-stack", hedged[:60], "Keep one hedge or none.",
+                           _line(prose, prose.find(hedged))))
     sents = sentences(prose)
     short = baseline.get("short_sentence_words", 5)
     if channel in ("speech", "chat") and len(sents) >= 3 and not any(len(s.split()) <= short for s in sents):
-        out.append(Finding(WARN, "no-short-sentence", "", f"Mix in one sentence of {short} words or fewer."))
+        out.append(Finding(WARN, "no-short-sentence", f"{len(sents)} sentences",
+                           f"Mix in one sentence of {short} words or fewer."))
     return out
 
 
@@ -233,13 +267,15 @@ def _check_ko(prose: str) -> list[Finding]:
     for rid, rx, hint in KO_A_RE:
         m = rx.search(prose)
         if m:
-            out.append(Finding(BLOCK, rid, m.group(0).strip()[:40], hint))
-    must = KO_MUST_RE.findall(prose)
+            out.append(Finding(BLOCK, rid, m.group(0).strip()[:40], hint, _line(prose, m.start())))
+    must = list(KO_MUST_RE.finditer(prose))
     if len(must) >= 3:
-        out.append(Finding(BLOCK, "ko-must-repeat", f"{len(must)}x {must[0]}", "당위 표현은 글 전체에서 한 번까지"))
-    b = [(rid, m.group(0), hint) for rid, rx, hint in KO_B_RE if (m := rx.search(prose))]
+        out.append(Finding(BLOCK, "ko-must-repeat", f"{len(must)}x {must[0].group(0)}",
+                           "당위 표현은 글 전체에서 한 번까지", _line(prose, must[0].start())))
+    b = [Finding(WARN, rid, m.group(0), hint, _line(prose, m.start()))
+         for rid, rx, hint in KO_B_RE if (m := rx.search(prose))]
     if len(b) >= KO_B_CLUSTER:  # grade B counts only when several kinds pile up in one text
-        out += [Finding(WARN, rid, match, hint) for rid, match, hint in b]
+        out += b
     out += _lex_hits(prose)
     return out
 
@@ -257,12 +293,11 @@ def check(text: str, lang: str | None = None, channel: str | None = None, baseli
     if spec is None:
         raise ValueError(f"unknown channel {channel!r}; known: {', '.join(baseline['channels'])}")
     words = len(prose.split())
-    if "lines" in spec:
-        n = len([line for line in prose.splitlines() if line.strip()])
-        if n > spec["lines"]:
-            out.append(Finding(WARN, "length", f"{n} lines", f"Over {spec['lines']} lines for {channel}; cut."))
+    lines = len([line for line in prose.splitlines() if line.strip()])
+    if spec.get("lines") and lines > spec["lines"]:
+        out.append(Finding(WARN, "length", f"{lines} lines", f"Over {spec['lines']} lines for {channel}; cut."))
     elif spec.get("cap") and words > spec["cap"]:
-        sev = BLOCK if words > spec.get("hard", 10**9) else WARN
+        sev = BLOCK if spec.get("hard") and words > spec["hard"] else WARN
         out.append(Finding(sev, "length", f"{words} words", f"Over {spec['cap']} words for {channel}; cut."))
     elif spec.get("min") and words < spec["min"]:
         out.append(Finding(WARN, "length", f"{words} words", f"Under {spec['min']} words for {channel}."))

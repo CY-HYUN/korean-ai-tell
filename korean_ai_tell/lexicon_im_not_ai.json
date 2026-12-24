@@ -2,7 +2,8 @@
  "meta": {
   "source": "epoko77-ai/im-not-ai 09d54e48406fc89de9ab5a1c64510e9c75ce6cf3 skills/humanize-korean/references/lexicon.json (v1.5)",
   "license": "MIT, Copyright (c) 2026 epoko77-ai",
-  "kept": "tier change, not skipped for general writing"
+  "kept": "tier change, not skipped for general writing",
+  "changed": "WEB-110: test_negative, how; WEB-132: test_negative"
  },
  "entries": [
   {
@@ -1019,8 +1020,8 @@
    "regex": "(?:깊은|깊이\\s?있는)\\s?질문(?:이에요|입니다|이네요|이야|이다)|(?:정말|와)\\s?깊(?:다|네요|어요|어)",
    "regex_exclude": null,
    "test_positive": "정말 깊은 질문이에요.",
-   "test_negative": "좋은 질문이에요.",
-   "how": "교체: \"좋은 질문이에요\" 또는 삭제. 예) \"정말 깊은 질문이에요.\" → \"좋은 질문이에요.\""
+   "test_negative": "질문하신 기능은 다음 주에 나와요.",
+   "how": "삭제: 리액션을 빼고 바로 답부터 쓴다. 예) \"정말 깊은 질문이에요. 다음 주에 나와요.\" → \"다음 주에 나와요.\""
   },
   {
    "id": "WEB-111",
@@ -1064,7 +1065,7 @@
    "regex": "귀사(?:에|의\\s?\\S+에)\\s?기여|역량을\\s?함양|함양한\\s?역량",
    "regex_exclude": null,
    "test_positive": "그동안 함양한 역량으로 귀사에 기여하겠습니다.",
-   "test_negative": null,
+   "test_negative": "입사하면 정산 데이터 검수부터 맡겠습니다.",
    "how": "교체: 무엇으로 어떤 일을 하겠다는 구체 직무·행동으로 쓴다."
   },
   {

@@ -12,10 +12,9 @@ from pathlib import Path
 from .rules import BLOCK, check, lang_of, load_baseline
 
 
-def _line_of(text: str, match: str) -> int:
-    # shortcut: the first occurrence of the matched words, not the exact offset (rules run on stripped prose)
-    pos = text.find(match) if match else -1
-    return text.count("\n", 0, pos) + 1 if pos >= 0 else 1
+def _printable(s: str) -> str:
+    """Control characters as escapes: the checked file may be someone else's, and a terminal obeys a raw ESC."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in s)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,10 +33,10 @@ def main(argv: list[str] | None = None) -> int:
     for name in args.files:
         text = sys.stdin.read() if name == "-" else Path(name).read_text(encoding="utf-8")
         findings = check(text, args.lang, args.channel, baseline)
+        name = _printable(name)
         print(f"{name}: lang={args.lang or lang_of(text)} {len(findings)} finding(s)")
-        for line, f in sorted(((_line_of(text, f.match), f) for f in findings), key=lambda p: p[0]):
-            quoted = f' "{f.match}"' if f.match else ""
-            print(f"  {name}:{line}: {f.severity:5} {f.rule_id}{quoted} -> {f.hint}")
+        for f in sorted(findings, key=lambda f: f.line):
+            print(f'  {name}:{f.line}: {f.severity:5} {f.rule_id} "{_printable(f.match)}" -> {f.hint}')
         blocked |= any(f.severity == BLOCK for f in findings)
     return 1 if blocked else 0
 
