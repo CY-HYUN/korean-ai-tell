@@ -131,6 +131,7 @@ Every rule has a firing case (a test fails if a rule has none), and human-writte
 - A clean result does not mean a person wrote the text, and a hit does not prove a model did. People write `또한` and `연구에 따르면` too. Use it on your own drafts, not to accuse anyone.
 - Grade B and the English rules will have false alarms on formal or academic writing. Treat `WARN` as a prompt to reread, not a verdict.
 - Markdown is read with a few regexes, not a parser. A `~~~` block in a list or a blockquote (and then every `~~~` block of that text), a table in a blockquote, a code block in four or more backticks that shows a ```` ``` ```` block, and a relative address inside a sentence are still read as prose. A table without outer pipes needs an empty line above it. When a line starts with a web link and the next `)` after the link ends a line, the text up to that `)` is not read.
+- `당신` blocks in every sense, also where it means "he himself" or "she herself" (`할머니는 당신 손으로 김치를 담그셨다`). Leave that one as it is.
 - A line number is the line where a rule's first match starts. `length` and `no-short-sentence` are about the whole text and print line 1.
 
 ## Credits
