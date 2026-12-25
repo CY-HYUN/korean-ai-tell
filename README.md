@@ -102,6 +102,8 @@ repos:
 
 **Korean, grade B (`WARN`, only when 3+ different kinds appear in one text):** `~에 있어서`, `~를 통해`, passive overuse, closing summaries (`결론적으로`), connectives (`또한`, `게다가`), `것이 가능합니다`, over-polite forms (`안내드립니다`), fake ranges (`기초부터 심화까지`), lecturing asides. One of these alone is normal Korean, so they are reported only in a cluster.
 
+**Korean, promised feeling (`WARN`, one hit is enough):** `만족도 향상`, `체감도 높은`, `삶의 질 제고` with no figure right after it. Taken from [kordoc](https://github.com/chrisryugj/kordoc) (MIT), whose author found it in 7 of 24 AI drafts and in 3 of 838 documents written by people.
+
 **Korean, word layer (`WARN`, one hit is enough):** 133 words that read as translated English or as LLM habits (`잠금 해제`, `불평등이라는 렌즈로 보면`, `결을 더하다`), taken from the [im-not-ai](https://github.com/epoko77-ai/im-not-ai) lexicon v1.5 (MIT) at a pinned commit. A hit is dropped when the entry's own exclusion words appear within 12 characters (`화면 잠금 해제` is fine) or when it sits inside a quotation on one line (`"…"`, `“…”`, `「…」`, `『…』`, `'…'` or `‘…’`; `"…"` may also run over one line break). Every entry is tested on its own positive and negative example, and the negative one may not set off a `BLOCK` rule. Rebuild the data with `python scripts/build_lexicon.py`, which also holds our changes to two upstream entries (`WEB-110`, `WEB-132`).
 
 **English:** dashes, label openers (`Summary:`, `Heads up,`), formal connectors (`Moreover`), LLM vocabulary (`delve`, `leverage`, `seamless`), ordinal lists, arrows, pleasantries, agreeing as the first words, moral closers, stock frames (`short answer`, `here's the thing`), one-word acknowledgements (`noted.`), acknowledgement or count openers (`Understood.`, `Three things...`), sentences over 38 words, stacked hedges and fillers.
@@ -119,7 +121,7 @@ Copy `skill/no-ai-tell/` to `~/.claude/skills/no-ai-tell/`. The skill has three 
 ## Tests
 
 ```bash
-python tests/test_rules.py        # 24/24 passed, no dependencies
+python tests/test_rules.py        # 25/25 passed, no dependencies
 python -m pytest -q               # same tests, if pytest is installed
 ```
 

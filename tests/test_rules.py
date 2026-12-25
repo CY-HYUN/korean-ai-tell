@@ -135,6 +135,15 @@ def test_korean_human_samples_stay_quiet():
         assert ids(text, "ko") == set(), (text, ids(text, "ko"))
 
 
+def test_korean_feel_good_warns_once():
+    for text in ("고객 만족도 향상에 기여해요.", "주민 체감도 높은 서비스예요.", "삶의 질 제고가 목표예요."):
+        got = check(text, "ko")
+        assert [(f.severity, f.rule_id) for f in got] == [(WARN, "ko-feel-good")], (text, got)
+    for text in ("만족도 조사 결과를 정리했어요.", "만족도 향상 폭은 12%예요.", "만족도 향상(72점에서 85점)을 확인했어요.",
+                 "체감온도 높은 날이에요.", "\"만족도 향상\"이라는 말은 뺐어요.", "‘만족도 향상’이라는 말은 뺐어요."):
+        assert ids(text, "ko") == set(), (text, ids(text, "ko"))
+
+
 def test_korean_grade_b_needs_a_cluster():
     rids = list(KO_CLUSTER)
     for i in range(len(rids)):
@@ -285,7 +294,8 @@ def _rule_ids():
 def test_every_rule_fires_with_a_match_and_a_hint():
     cases = ([(text, "ko", None) for text, _ in KO_FIRE] + [(text, "en", None) for text, _ in EN_FIRE]
              + [(e["test_positive"], "ko", None) for e in rules.LEXICON["entries"]]
-             + [(" ".join(KO_CLUSTER.values()), "ko", None), (LONG, "en", "speech"), (LISTING, "ko", "listing")])
+             + [(" ".join(KO_CLUSTER.values()), "ko", None), (LONG, "en", "speech"), (LISTING, "ko", "listing"),
+                ("고객 만족도 향상에 기여해요.", "ko", None)])
     found = [f for case in cases for f in check(*case)]
     assert _rule_ids() == {f.rule_id for f in found}, _rule_ids() ^ {f.rule_id for f in found}
     for f in found:

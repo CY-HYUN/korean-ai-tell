@@ -141,6 +141,7 @@ Grades: **A** remove even one · **B** only when 3+ cluster · **C** leave it if
 | A | Repeated "must" `regex` [ko-must-repeat] | "~하는 것이 중요합니다", "~할 필요가 있습니다", "~해야 합니다" three or more times |
 | A | Ad tone `regex` [ko-promo] | "혁신적인", "압도적인", "놓칠 수 없는", "매력적인", "아름답게 자리 잡은" |
 | A | Added commentary `regex` [ko-commentary] | After a fact: "~를 보여줍니다", "~를 시사합니다", "~라는 점에서 의미가 있습니다" (translated English -ing clauses) |
+| B | Promised feeling with no figure `regex` [ko-feel-good] | "만족도 향상", "체감도 높은", "삶의 질 제고". Write the measured value or a case (the CLI warns on one hit) |
 | B | Lecturing aside `regex` [ko-lecture] | "여기서 짚고 넘어갈 점은", "간과해서는 안 되는 것은" |
 
 ## 3. Sentence habits

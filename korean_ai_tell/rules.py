@@ -108,6 +108,11 @@ KO_B = [
 KO_B_RE = [(rid, re.compile(rx), hint) for rid, rx, hint in KO_B]
 KO_B_CLUSTER = 3
 
+# A promised feeling with no figure after it (WARN, one hit is enough). Pattern: kordoc slop-lint.ts SLOP_FEEL_GOOD
+# (MIT, commit 3b5f56a5). Its author found it in 7 of 24 AI drafts and in 3 of 838 documents written by people.
+KO_FEEL_GOOD_RE = re.compile(r"(체감(도|형)?\s?(높은|향상|제고)|만족도 (향상|제고|증진)|삶의 질 (향상|제고)|"
+                             r"행복\s?(지수 )?(증진|향상))(?![^.\n]{0,12}\d)")
+
 # ---------------------------------------------------------------- Korean, word layer (WARN, one hit is enough)
 # Words that read as translated English or as LLM habits ("잠금 해제", "불평등이라는 렌즈로 보면", "결을 더하다").
 # Data: im-not-ai lexicon (MIT, source and commit in the file's meta; rebuild = scripts/build_lexicon.py).
@@ -131,9 +136,13 @@ def _line(prose: str, lines: list[int], start: int) -> int:
     return lines[re.compile(r"\S").search(prose, start).start()]
 
 
-def _lex_hits(prose: str, lines: list[int]) -> list[Finding]:
+def _quotes(prose: str) -> list[tuple[int, int]]:
     rest = KO_QUOTE_RE.sub(lambda m: "_" * len(m.group(0)), prose)
-    quotes = [m.span() for rx, text in ((KO_QUOTE_RE, prose), (KO_QUOTE_MORE_RE, rest)) for m in rx.finditer(text)]
+    return [m.span() for rx, text in ((KO_QUOTE_RE, prose), (KO_QUOTE_MORE_RE, rest)) for m in rx.finditer(text)]
+
+
+def _lex_hits(prose: str, lines: list[int]) -> list[Finding]:
+    quotes = _quotes(prose)
     out = []
     for rid, rx, ex, hint in KO_LEX:
         for m in rx.finditer(prose):
@@ -323,6 +332,9 @@ def _check_ko(prose: str, lines: list[int]) -> list[Finding]:
          for rid, rx, hint in KO_B_RE if (m := rx.search(prose))]
     if len(b) >= KO_B_CLUSTER:  # grade B counts only when several kinds pile up in one text
         out += b
+    quotes = _quotes(prose)
+    if m := next((m for m in KO_FEEL_GOOD_RE.finditer(prose) if not any(a <= m.start() < b for a, b in quotes)), None):
+        out.append(Finding(WARN, "ko-feel-good", m.group(0), "좋아졌다는 말 대신 잰 값이나 사례를 쓴다", _line(prose, lines, m.start())))
     out += _lex_hits(prose, lines)
     return out
 
