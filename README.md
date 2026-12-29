@@ -163,4 +163,4 @@ ai-tell 초안.md
 
 ## License
 
-MIT. See `LICENSE`.
+MIT. See `LICENSE`. Material from other projects: `LICENSE-THIRD-PARTY`.
