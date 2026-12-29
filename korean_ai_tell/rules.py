@@ -111,7 +111,7 @@ KO_B_CLUSTER = 3
 # A promised feeling with no figure after it (WARN, one hit is enough). Pattern: kordoc slop-lint.ts SLOP_FEEL_GOOD
 # (MIT, commit 3b5f56a5). Its author found it in 7 of 24 AI drafts and in 3 of 838 documents written by people.
 KO_FEEL_GOOD_RE = re.compile(r"(체감(도|형)?\s?(높은|향상|제고)|만족도 (향상|제고|증진)|삶의 질 (향상|제고)|"
-                             r"행복\s?(지수 )?(증진|향상))(?![^.\n]{0,12}\d)")
+                             r"행복\s?(지수 )?(증진|향상))(?![^.!?。\n\u2029]{0,12}\d)")
 
 # ---------------------------------------------------------------- Korean, word layer (WARN, one hit is enough)
 # Words that read as translated English or as LLM habits ("잠금 해제", "불평등이라는 렌즈로 보면", "결을 더하다").

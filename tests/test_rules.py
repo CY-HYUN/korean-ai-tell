@@ -136,10 +136,14 @@ def test_korean_human_samples_stay_quiet():
 
 
 def test_korean_feel_good_warns_once():
-    for text in ("고객 만족도 향상에 기여해요.", "주민 체감도 높은 서비스예요.", "삶의 질 제고가 목표예요."):
+    for text in ("고객 만족도 향상에 기여해요.", "주민 체감도 높은 서비스예요.", "삶의 질 제고가 목표예요.",
+                 # a figure in the next sentence is about something else, however the first one ends
+                 "만족도 향상을 추진합니다! 2차 사업은 별개입니다.", "만족도 향상이 될까요? 3월에 봐요.",
+                 "삶의 질 제고\n\n```\nprint(1)\n```\n\n2차 사업은 별개예요."):
         got = check(text, "ko")
         assert [(f.severity, f.rule_id) for f in got] == [(WARN, "ko-feel-good")], (text, got)
     for text in ("만족도 조사 결과를 정리했어요.", "만족도 향상 폭은 12%예요.", "만족도 향상(72점에서 85점)을 확인했어요.",
+                 "만족도 향상 폭은 12%예요!",
                  "체감온도 높은 날이에요.", "\"만족도 향상\"이라는 말은 뺐어요.", "‘만족도 향상’이라는 말은 뺐어요."):
         assert ids(text, "ko") == set(), (text, ids(text, "ko"))
 
