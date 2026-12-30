@@ -4,6 +4,8 @@
 
 **Try it in the browser:** [live demo](https://cy-hyun.github.io/korean-ai-tell/). Paste Korean text and see each finding with its fix hint. No install; the checker runs inside your browser.
 
+![Demo page: a Korean service listing with seven findings highlighted, each with its rule id and fix hint](docs/demo.png)
+
 A small Python library and CLI that flags "AI tells" in Korean text: the phrases that make a Korean reader think "GPT wrote this" within three seconds. An English rule set runs as a second mode.
 
 Each finding has a line number, a rule id, a severity (`BLOCK` or `WARN`), the matched phrase and a one-line fix hint. A rule about the whole text gives a count instead of a phrase (`71 words`). The CLI exits with code 1 when any finding is `BLOCK`, so it can sit in a pre-commit hook or a CI step. The repo also ships a Claude Code skill (`skill/no-ai-tell/`) with the full Korean pattern table, so an agent can diagnose and rewrite drafts, not only flag them.
